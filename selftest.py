@@ -47,7 +47,10 @@ with tempfile.TemporaryDirectory(prefix="harness test ") as folder:
     registered = json.loads(hooks.read_bytes())["hooks"]
     assert len(registered) == 5 and len(registered["PreToolUse"]) == 2
     assert registered["PreToolUse"][0]["hooks"][0]["command"] == "true"
+    import shlex
     command = registered["PreToolUse"][1]["hooks"][0]["command"]
+    script = Path(shlex.split(command)[2])
+    assert script.name.startswith("runtime-") and script.exists()
     payload = dict(hook_event_name="PreToolUse", session_id="test", tool_name="Bash",
                    tool_input={"command":"git reset --hard"})
     response = subprocess.check_output(["sh", "-c", command], env=env, text=True, input=json.dumps(payload))
@@ -72,7 +75,7 @@ with tempfile.TemporaryDirectory(prefix="harness test ") as folder:
     config.write_bytes(active)
     run("python3", "harness.py", "restore", backup.name)
     assert config.read_bytes() == original and rules.read_text() == "# Existing contract"
-    assert hooks.read_bytes() == existing and not (home / "gpt-harness/runtime.py").exists()
+    assert hooks.read_bytes() == existing and not script.exists()
     assert not (home / "agents/advisor.toml").exists()
     assert not (root / ".agents/skills/harness-run/SKILL.md").exists()
     project = root / "example"

@@ -118,3 +118,54 @@ class Hooks(unittest.TestCase):
         self.assertEqual(len(entries), 2)
         self.assertIn(other, entries)
         self.assertEqual(hook_config(self.script, updated), updated)
+
+    def test_journal_unavailable(self):
+        self.hook("PostToolUse", tool_name="Bash")
+        journal = self.home / "activity.sqlite-journal"
+        journal.mkdir()
+        self.assertFalse(self.hook("PostToolUse", tool_name="Bash"))
+        self.assertFalse(self.hook("PreToolUse", tool_name="Bash", tool_input={"command": "git status"}))
+        for tool, command in [("Bash", "git reset --hard"), ("apply_patch", "*** Add File: .env\n"),
+                              ("collaborationspawn_agent", "")]:
+            result = self.hook("PreToolUse", tool_name=tool, tool_input={"command": command})
+            self.assertEqual(result["hookSpecificOutput"]["permissionDecision"], "deny")
+        journal.rmdir()
+        self.hook("PostToolUse", tool_name="Bash")
+        data = json.loads(subprocess.check_output([sys.executable, self.script, "report"]))
+        self.assertEqual(data["tools"], 2)
+        self.assertIsInstance(data["last_storage_error"], int)
+
+    def test_unavailable_database(self):
+        (self.home / "activity.sqlite").mkdir()
+        self.assertFalse(self.hook("PostModelRequest"))
+        self.assertTrue(self.hook("PreToolUse", tool_name="Bash", tool_input={"command": "cat .env"}))
+        args = dict(agent_id="a", agent_type="reviewer", last_assistant_message="PASS")
+        self.assertEqual(self.hook("SubagentStop", **args)["decision"], "block")
+        self.assertFalse(self.hook("SubagentStop", stop_hook_active=True, **args))
+        result = subprocess.run([sys.executable, self.script, "report"], capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_insert_failure(self):
+        import sqlite3
+        self.hook("PostToolUse", tool_name="Bash")
+        from contextlib import closing
+        with closing(sqlite3.connect(self.home / "activity.sqlite")) as db:
+            db.execute("""CREATE TRIGGER unavailable BEFORE INSERT ON events
+                          BEGIN SELECT RAISE(ABORT, 'unable to open database file'); END""")
+        self.assertFalse(self.hook("PostToolUse", tool_name="Bash"))
+        result = self.hook("PreToolUse", tool_name="Bash", tool_input={"command": "git reset --hard"})
+        self.assertEqual(result["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertTrue(self.hook("PreToolUse", tool_name="collaborationspawn_agent"))
+
+    def test_lost_turn_boundary(self):
+        args = dict(agent_id="a", agent_type="reviewer")
+        self.hook("PostToolUse", **args, tool_name="Bash")
+        journal = self.home / "activity.sqlite-journal"
+        journal.mkdir()
+        self.hook("SubagentStop", **args, last_assistant_message="NOT DONE")
+        self.hook("SubagentStart", **args)
+        journal.rmdir()
+        self.assertTrue(self.hook("SubagentStop", **args, last_assistant_message="PASS"))
+        self.hook("PostToolUse", **args, tool_name="Bash")
+        self.assertFalse(self.hook("SubagentStop", **args, last_assistant_message="PASS"))

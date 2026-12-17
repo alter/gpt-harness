@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import closing, suppress
 import json
 import os
 import sqlite3
@@ -146,9 +147,14 @@ def key(value):
     return hashlib.sha256(str(value).encode()).hexdigest()[:24] if value else ""
 
 
-def database():
+STORE = Path(__file__).resolve().with_name("activity.sqlite")
+FAILURE = STORE.with_suffix(".storage-error")
+SPAWN = {"spawn_agent", "Agent", "collaboration.spawn_agent", "collaborationspawn_agent"}
+
+
+def database(path=STORE):
     os.umask(0o077)
-    db = sqlite3.connect(Path(__file__).resolve().with_name("activity.sqlite"), timeout=3)
+    db = sqlite3.connect(path, timeout=0.7)
     db.execute("""CREATE TABLE IF NOT EXISTS events(
         ts INTEGER, session TEXT, agent TEXT, kind TEXT, role TEXT, model TEXT,
         tool TEXT, status TEXT, inp INTEGER, cached INTEGER, out INTEGER, call TEXT)""")
@@ -161,7 +167,27 @@ def tag(value):
     return value if isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9_.-]{1,64}", value) else ""
 
 
-def hook(db, data):
+def process(data):
+    # Routine commands need no write transaction. Keep policy independent of storage.
+    denial = None
+    if data["hook_event_name"] == "PreToolUse":
+        args = data.get("tool_input")
+        cmd = args.get("command") if isinstance(args, dict) else None
+        tool = tag(data.get("tool_name"))
+        denial = reason(tool, cmd) if isinstance(cmd, str) else None
+        if not denial and tool not in SPAWN:
+            return {}
+    try:
+        with closing(database()) as db, db:
+            return hook(db, data, denial)
+    except sqlite3.Error:
+        # Includes failures while opening the rollback journal or committing.
+        with suppress(OSError):
+            FAILURE.touch(mode=0o600)
+        return hook(None, data, denial)
+
+
+def hook(db, data, denial):
     event = data["hook_event_name"]
     if event not in EVENTS:
         return {}
@@ -172,19 +198,20 @@ def hook(db, data):
     tool = tag(data.get("tool_name"))
     call = key(data.get("tool_use_id"))
     status = tag(data.get("status"))
-    now = int(time.time())
+    now = time.time()
     output = {}
     usage = (data.get("token_usage") or {}) if event == "PostModelRequest" else {}
     inp, cached, out = (usage.get(k) for k in ("input_tokens", "cached_input_tokens", "output_tokens"))
     if not all(type(n) is int and 0 <= n < 2**63 for n in (inp, cached, out)) or cached > inp:
         inp = cached = out = None
-    db.execute("BEGIN IMMEDIATE")
-    db.execute("DELETE FROM events WHERE ts < ?", (now - 30 * 86400,))
+    if db is not None:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("DELETE FROM events WHERE ts < ?", (now - 30 * 86400,))
     if event == "PreToolUse":
-        args = data.get("tool_input") or {}
-        cmd = args.get("command", "") if isinstance(args, dict) else ""
-        problem = reason(tool, cmd) if isinstance(cmd, str) else None
-        if tool in ("spawn_agent", "Agent", "collaboration.spawn_agent", "collaborationspawn_agent"):
+        problem = denial
+        if tool in SPAWN and db is None:
+            problem = "Agent budget unavailable. Continue in the current thread."
+        elif tool in SPAWN:
             value = os.getenv("GPT_HARNESS_MAX_AGENTS", "12")
             limit = int(value) if re.fullmatch(r"[0-9]{1,8}", value) else 12
             count = db.execute(
@@ -215,11 +242,21 @@ def hook(db, data):
             and answer.strip()
             and not re.search(r"(?im)^\s*(?:NOT DONE|NOT CHECKED|НЕ СДЕЛАНО|НЕ ПРОВЕРЕНО)\b", answer)
         ):
+            if db is None:
+                return {"decision": "block", "reason": "Tool evidence unavailable. Report NOT CHECKED."}
+            # A missed start or stop invalidates evidence from before the outage.
+            cutoff = 0
+            try:
+                cutoff = FAILURE.stat().st_mtime
+            except FileNotFoundError:
+                pass
+            except OSError:
+                return {"decision": "block", "reason": "Tool evidence unavailable. Report NOT CHECKED."}
             observed = db.execute(
-                """SELECT count(*) FROM events WHERE session=? AND agent=? AND kind='PostToolUse'
+                """SELECT count(*) FROM events WHERE session=? AND agent=? AND kind='PostToolUse' AND ts>?
                    AND rowid > (SELECT coalesce(max(rowid),0) FROM events WHERE session=? AND agent=?
                                 AND kind IN ('SubagentStart','SubagentStop'))""",
-                (sid, agent, sid, agent),
+                (sid, agent, cutoff, sid, agent),
             ).fetchone()[0]
             if not observed:
                 output = {
@@ -227,6 +264,8 @@ def hook(db, data):
                     "reason": "No tool evidence observed for this agent. Check the evidence now or report NOT CHECKED and the limitation.",
                 }
                 status = "missing_evidence"
+    if db is None:
+        return output
     db.execute(
         "INSERT INTO events VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
         (now, sid, agent, event, role, model, tool, status, inp, cached, out, call),
@@ -234,7 +273,7 @@ def hook(db, data):
     return output
 
 
-def report(db, since):
+def report(db, since, failure=FAILURE):
     data = {
         "input_tokens": 0,
         "cached_input_tokens": 0,
@@ -290,7 +329,18 @@ def report(db, since):
             data["unknown_rates"] += n
         data["groups"].append(item)
     data["children"] = len(children)
+    data["last_storage_error"] = None
+    with suppress(OSError):
+        data["last_storage_error"] = int(failure.stat().st_mtime)
     return data
+
+
+def read_report(since, path=STORE):
+    try:
+        with closing(database(path)) as conn:
+            return report(conn, since, path.with_suffix(".storage-error"))
+    except sqlite3.Error as exc:
+        raise SystemExit(f"Activity database unavailable: {exc}")
 
 
 if __name__ == "__main__":
@@ -300,9 +350,8 @@ if __name__ == "__main__":
         and sys.argv[1] != hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
     ):
         raise SystemExit("Installed runtime changed. Reinstall and review /hooks.")
-    with database() as conn:
-        if sys.argv[1:2] == ["report"]:
-            result = report(conn, int(sys.argv[2]) if len(sys.argv) > 2 else 0)
-        else:
-            result = hook(conn, json.load(sys.stdin))
+    if sys.argv[1:2] == ["report"]:
+        result = read_report(int(sys.argv[2]) if len(sys.argv) > 2 else 0)
+    else:
+        result = process(json.load(sys.stdin))
     print(json.dumps(result))

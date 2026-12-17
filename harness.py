@@ -109,8 +109,10 @@ def targets(reset_model=False):
     preserve = bool(old and START.encode() in old and not reset_model)
     files = {HOME / "config.toml": config(read(HOME / "config.toml"), preserve),
              HOME / "AGENTS.md": contract(old)}
-    script = HOME / "gpt-harness/runtime.py"
-    files[script] = (ROOT / "runtime.py").read_bytes()
+    # Open sessions may still have the previous command and its pinned hash.
+    code = (ROOT / "runtime.py").read_bytes()
+    script = HOME / "gpt-harness" / f"runtime-{digest(code)}.py"
+    files[script] = code
     files[HOME / "hooks.json"] = hook_config(script, read(HOME / "hooks.json"))
     for src in sorted((PROJECT / ".codex/agents").glob("*.toml")):
         tomllib.loads(src.read_text())
@@ -183,6 +185,8 @@ def restore(name):
     allowed.update(SKILLS / src.parent.name / src.name for src in (ROOT / "skills").glob("harness-*/SKILL.md"))
     for idx, row in enumerate(json.loads((folder / "manifest.json").read_text())):
         p = Path(row["path"])
+        if p.parent == HOME / "gpt-harness" and re.fullmatch(r"runtime-[0-9a-f]{64}\.py", p.name):
+            allowed.add(p)
         if p not in allowed:
             raise ValueError(f"Unknown backup target: {p}")
         # A full snapshot includes files this installation never wrote.
@@ -230,7 +234,8 @@ def main():
     sub.add_parser("report").add_argument("--since", type=int, default=0, help="Unix timestamp")
     args = parser.parse_args()
     if args.action == "report":
-        subprocess.run([sys.executable, "-I", HOME / "gpt-harness/runtime.py", "report", str(args.since)], check=True)
+        from runtime import read_report
+        print(json.dumps(read_report(args.since, HOME / "gpt-harness/activity.sqlite")))
         return
     if args.action == "install":
         if not shutil.which("codex"):

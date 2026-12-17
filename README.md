@@ -18,7 +18,7 @@ cd gpt-harness
 |---|---|
 | `$CODEX_HOME/config.toml` | При первой установке модель по умолчанию становится `gpt-6.2-sol`, effort — `medium`. Если таблицы agents нет, добавляется лимит двух дочерних потоков. Существующая таблица сохраняется. При явном отключении агентов установка останавливается |
 | `$CODEX_HOME/AGENTS.md` | Добавляется [контракт](examples/project/AGENTS.md) между маркерами gpt-harness. Существующий текст вне блока сохраняется |
-| `$CODEX_HOME/hooks.json` и `gpt-harness/runtime.py` | Ограничения команд и делегирования, локальная статистика. Просмотр через `python3 harness.py report` |
+| `$CODEX_HOME/hooks.json` и `gpt-harness/runtime-<хеш>.py` | Ограничения команд и делегирования, локальная статистика. Просмотр через `python3 harness.py report` |
 | `$CODEX_HOME/agents/` | Четыре TOML-файла с ролями |
 | `~/.agents/skills/` | Пять навыков с префиксом harness- |
 
