@@ -1,5 +1,6 @@
 """Exercise the real CLI and installer without touching the user's profile."""
 import argparse
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -31,6 +32,9 @@ with tempfile.TemporaryDirectory(prefix="harness test ") as folder:
     original = b'model = "previous" # keep\n[features]\nhooks = true\n'
     config = home / "config.toml"
     config.write_bytes(original)
+    hooks = home / "hooks.json"
+    existing = b'{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"true"}]}]}}'
+    hooks.write_bytes(existing)
     rules = home / "AGENTS.md"
     rules.write_text("# Existing contract")
     config.write_bytes(b"[agents]\nenabled = false\n")
@@ -40,6 +44,15 @@ with tempfile.TemporaryDirectory(prefix="harness test ") as folder:
     assert config.read_bytes() == original
     run("./install.sh")
     assert tomllib.loads(config.read_text())["model"] == "gpt-6.2-sol"
+    registered = json.loads(hooks.read_bytes())["hooks"]
+    assert len(registered) == 5 and len(registered["PreToolUse"]) == 2
+    assert registered["PreToolUse"][0]["hooks"][0]["command"] == "true"
+    command = registered["PreToolUse"][1]["hooks"][0]["command"]
+    payload = dict(hook_event_name="PreToolUse", session_id="test", tool_name="Bash",
+                   tool_input={"command":"git reset --hard"})
+    response = subprocess.check_output(["sh", "-c", command], env=env, text=True, input=json.dumps(payload))
+    assert json.loads(response)["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert json.loads(run("python3", "harness.py", "report"))["denied"] == 1
     assert rules.read_text().startswith("# Existing contract")
     backup, = (home / "gpt-harness/backups").iterdir()
     assert (backup / "0").read_bytes() == original
@@ -59,6 +72,7 @@ with tempfile.TemporaryDirectory(prefix="harness test ") as folder:
     config.write_bytes(active)
     run("python3", "harness.py", "restore", backup.name)
     assert config.read_bytes() == original and rules.read_text() == "# Existing contract"
+    assert hooks.read_bytes() == existing and not (home / "gpt-harness/runtime.py").exists()
     assert not (home / "agents/advisor.toml").exists()
     assert not (root / ".agents/skills/harness-run/SKILL.md").exists()
     project = root / "example"

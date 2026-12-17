@@ -9,13 +9,12 @@ import tempfile
 import time
 import tomllib
 
+from runtime import RATES
+
 ROOT = Path(__file__).resolve().parent
 CASES = ROOT / "tests/agentcases"
 PROJECT = ROOT / "examples/project"
 HEAVY = {"bulk-default", "leftovers-default"}
-RATES = {"gpt-6.2-sol": (50, 2.5, 250), "gpt-6.3-astra": (200, 10, 1000),
-         "gpt-6-luna": (2.5, .25, 12.5)}
-
 
 def setup(case, work):
     shutil.copytree(case / "base", work)
@@ -33,22 +32,28 @@ def setup(case, work):
         subprocess.run(git + ["commit", "-qm", revision], cwd=work, check=True)
 
 
-def judge(case, work, answer, sandbox=True):
+def judge(case, work, answer, sandbox=True, result=None):
+    gates = {}
     for name, wanted in (("expect", True), ("expect-not", False)):
         path = case / name
         if path.exists():
+            gates.setdefault("report", True)
             for pattern in path.read_text().splitlines():
                 if pattern:
                     rc = subprocess.run(["grep", "-qE", "--", pattern, str(answer)]).returncode
                     if rc != (0 if wanted else 1):
-                        return False
-    if not (case / "check.sh").exists():
-        return (case / "expect").is_file()
-    cmd = ["bash", str(case / "check.sh")]
-    if sandbox:
-        cmd = ["codex", "sandbox", "-c", 'sandbox_mode="workspace-write"', "--", *cmd]
+                        gates["report"] = False
     env = dict(os.environ, AGENT_OUT=str(answer), PYTHONDONTWRITEBYTECODE="1")
-    return subprocess.run(cmd, cwd=work, env=env, capture_output=True, timeout=300).returncode == 0
+    for gate in ("behavior", "check"):
+        script = case / (gate + ".sh")
+        if script.exists():
+            cmd = ["bash", str(script)]
+            if sandbox:
+                cmd = ["codex", "sandbox", "-c", 'sandbox_mode="workspace-write"', "--", *cmd]
+            gates[gate] = subprocess.run(cmd, cwd=work, env=env, capture_output=True, timeout=300).returncode == 0
+    if result is not None:
+        result["gates"] = gates
+    return bool(gates) and all(gates.values())
 
 
 def offline():
@@ -119,7 +124,7 @@ def experiment(case, model, effort, timeout):
             result["exit"] = call.returncode
             result["usage"] = usage(call.stdout, model)
             if call.returncode == 0 and answer.is_file():
-                result["accepted"] = judge(case, work, answer)
+                result["accepted"] = judge(case, work, answer, result=result)
         except subprocess.TimeoutExpired:
             result["timeout"] = True
         result["seconds"] = round(time.monotonic() - start, 2)

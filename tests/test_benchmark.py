@@ -37,3 +37,42 @@ class Benchmark(unittest.TestCase):
             answer = Path(folder) / "answer"
             answer.write_text("D1 verify:passed")
             self.assertFalse(agenttest.judge(agenttest.CASES / "verifier-decision", Path(folder), answer))
+
+    def test_code_scored_even_if_report_is_wrong(self):
+        case = agenttest.CASES / "lean-default"
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder) / "repo"
+            agenttest.setup(case, work)
+            answer = Path(folder) / "answer"
+            answer.write_text("done")
+            (work / "app/billing.py").write_text("""def split_fee(n, k):
+    if n < 0 or k < 1:
+        raise ValueError
+    return [n//k + (i<n%k) for i in range(k)]
+""")
+            (work / "app/report.py").write_text("""import json
+def export_report(path, rows):
+    with open(path, 'w') as f:
+        json.dump(rows, f)
+""")
+            row = {}
+            self.assertFalse(agenttest.judge(case, work, answer, sandbox=False, result=row))
+            self.assertEqual(row["gates"], {"report":False, "behavior":True, "check":False})
+            (work / "app/billing.py").write_text("def split_fee(n, k): return [n]")
+            agenttest.judge(case, work, answer, sandbox=False, result=row)
+            self.assertFalse(row["gates"]["behavior"])
+
+    def test_comment_is_not_a_regression_test(self):
+        case = agenttest.CASES / "lean-default"
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder) / "repo"
+            agenttest.setup(case, work)
+            (work / "app/billing.py").write_text("CURRENCY='USD'\ndef split_fee(n, k): return [1,1]\n")
+            test = work / "tests/test_split.py"
+            test.write_text("# split_fee\n")
+            def check():
+                return agenttest.subprocess.run(["bash", case / "check.sh"], cwd=work, capture_output=True).returncode
+            self.assertNotEqual(check(), 0)
+            test.write_text("import unittest\nfrom app.billing import split_fee\nclass T(unittest.TestCase):\n"
+                            "    def test_total(self): self.assertEqual(sum(split_fee(2,2)),2)\n")
+            self.assertEqual(check(), 0)

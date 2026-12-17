@@ -16,3 +16,5 @@ __pycache__/
 backups/
 /.gpt-harness/
 .ruff_cache/
+
+/activity.sqlite*

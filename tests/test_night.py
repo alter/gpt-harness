@@ -153,3 +153,25 @@ l.write_text(l.read_text().replace('todo','done'))""")
             fcntl.flock(lock, fcntl.LOCK_EX)
             self.assertNotEqual(self.launch("Path('output').touch()").returncode, 0)
             self.assertFalse((self.root / "output").exists())
+
+    def test_crash_retry(self):
+        result = self.launch("""if not Path('started').exists():
+    import os, signal
+    Path('started').touch()
+    os.kill(os.getpid(), signal.SIGKILL)
+Path('output').touch()""", "--max-runs", "2")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_controller_restart_after_done(self):
+        self.assertNotEqual(self.launch("raise SystemExit(1)").returncode, 0)
+        self.plan.write_text(PLAN.replace('draft','done').replace('[ ]','[x]'))
+        (self.root / "output").touch()
+        result = self.launch("raise SystemExit(99)")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotEqual(self.launch().returncode, 0)
+
+    def test_controller_restart_reject_missing(self):
+        self.launch("raise SystemExit(1)")
+        self.plan.write_text(PLAN.replace('draft','done').replace('[ ]','[x]'))
+        self.assertNotEqual(self.launch().returncode, 0)
+        self.assertIn('[ ] T01', self.plan.read_text())

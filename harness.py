@@ -6,11 +6,14 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
 import tomllib
+
+from runtime import EVENTS
 
 ROOT = Path(__file__).resolve().parent
 PROJECT = ROOT / "examples/project"
@@ -82,11 +85,33 @@ def contract(old):
     return (text + ("\n\n" if text else "") + block + "\n").encode()
 
 
+def hook_config(script, data):
+    cfg = json.loads(data) if data is not None else {}
+    hooks = cfg.setdefault("hooks", {})
+    marker = " # gpt-harness-runtime"
+    version = digest((ROOT / "runtime.py").read_bytes())
+    command = shlex.join([sys.executable, "-I", str(script), version]) + marker
+    for event in EVENTS:
+        groups = hooks.setdefault(event, [])
+        for group in groups[:]:
+            entries = group["hooks"]
+            kept = [entry for entry in entries if not entry.get("command", "").endswith(marker)]
+            if kept:
+                group["hooks"] = kept
+            elif entries:
+                groups.remove(group)
+        groups.append({"hooks": [{"type": "command", "command": command, "timeout": 5}]})
+    return (json.dumps(cfg, indent=2) + "\n").encode()
+
+
 def targets(reset_model=False):
     old = read(HOME / "AGENTS.md")
     preserve = bool(old and START.encode() in old and not reset_model)
     files = {HOME / "config.toml": config(read(HOME / "config.toml"), preserve),
              HOME / "AGENTS.md": contract(old)}
+    script = HOME / "gpt-harness/runtime.py"
+    files[script] = (ROOT / "runtime.py").read_bytes()
+    files[HOME / "hooks.json"] = hook_config(script, read(HOME / "hooks.json"))
     for src in sorted((PROJECT / ".codex/agents").glob("*.toml")):
         tomllib.loads(src.read_text())
         files[HOME / "agents" / src.name] = src.read_bytes()
@@ -103,7 +128,7 @@ def apply(files, dry=False, restoring=False):
         return
     if not restoring:
         for p in changed:
-            if before[p] is not None and p not in (HOME / "config.toml", HOME / "AGENTS.md"):
+            if before[p] is not None and p not in (HOME / "config.toml", HOME / "AGENTS.md", HOME / "hooks.json"):
                 previous = [json.loads(f.read_text()) for f in BACKUPS.glob("*/manifest.json")]
                 if not any(row["path"] == str(p) and row["after"] == digest(before[p])
                            for rows in previous for row in rows):
@@ -153,7 +178,7 @@ def restore(name):
         raise ValueError("Expected backup directory name")
     folder = BACKUPS / name
     files = {}
-    allowed = {HOME / "config.toml", HOME / "AGENTS.md"}
+    allowed = {HOME / "config.toml", HOME / "AGENTS.md", HOME / "hooks.json", HOME / "gpt-harness/runtime.py"}
     allowed.update(HOME / "agents" / src.name for src in (PROJECT / ".codex/agents").glob("*.toml"))
     allowed.update(SKILLS / src.parent.name / src.name for src in (ROOT / "skills").glob("harness-*/SKILL.md"))
     for idx, row in enumerate(json.loads((folder / "manifest.json").read_text())):
@@ -196,12 +221,18 @@ def main():
     install.add_argument("--reset-model", action="store_true", help="Restore Sol medium on upgrade")
     sub.add_parser("restore").add_argument("backup")
     sub.add_parser("init").add_argument("directory", type=Path)
+    sub.add_parser("report").add_argument("--since", type=int, default=0, help="Unix timestamp")
     args = parser.parse_args()
+    if args.action == "report":
+        subprocess.run([sys.executable, "-I", HOME / "gpt-harness/runtime.py", "report", str(args.since)], check=True)
+        return
     if args.action == "install":
         if not shutil.which("codex"):
             parser.error("Install Codex CLI first")
         subprocess.run(["codex", "--version"], check=True)
         apply(targets(args.reset_model), args.dry_run)
+        if not args.dry_run:
+            print("Review the five gpt-harness-runtime hooks in Codex /hooks. Untrusted hooks are skipped.")
     elif args.action == "init":
         init(args.directory)
     else:
