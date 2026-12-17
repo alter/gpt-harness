@@ -206,7 +206,9 @@ Tasks without `format:2` are validated by the original rules unchanged.
 1. The executing role works (`status: todo → in_progress → done`).
 2. **Another context**, which wrote neither the code nor its tests, sets
    `verify: passed` or `failed` (user-initiated independent verification).
-3. Tasks with `gate:yes` are confirmed by a human; the next phase does not start
+3. Closing a gate requires a nonempty FULLRUN-*.tsv with passing rows, completed
+   dependencies and independent evidence in VERIFY.md. Run the full tier only at milestone close.
+   Tasks with `gate:yes` are confirmed by a human; the next phase does not start
    until they pass.
 
 ## The `status:done` rule

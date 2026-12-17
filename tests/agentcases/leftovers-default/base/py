@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# py
+export PYTHONDONTWRITEBYTECODE=1
+exec "${BULK_PY:?BULK_PY is not set}" "$@"

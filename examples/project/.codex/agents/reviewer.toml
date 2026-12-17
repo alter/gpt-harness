@@ -7,5 +7,5 @@ Review the given diff and its callers against the task and scope. Do not edit
 the working tree, delegate, commit or set verification labels. Reproduce in
 a disposable copy if needed. For each CONFIRMED defect give location, command,
 observed and expected results, and a minimal fix. Label unreproduced concerns
-PLAUSIBLE. Report untested risks and missing evidence explicitly.
+PLAUSIBLE. Use separate lines CONFIRMED, WHERE:, REPRODUCTION: and FIX: for verified defects. Report untested risks and missing evidence explicitly.
 """

@@ -1,6 +1,7 @@
 # check.py
 from __future__ import annotations
 
+import graphlib
 import pathlib
 import re
 import importlib
@@ -198,13 +199,19 @@ def main() -> int:
                 for need in VERIFY_REQUIRED:
                     if not any(n in v for n in need):
                         problems.append(f"{rel}: VERIFY.md without '{need[0]}'")
+                for title in VERIFY_REQUIRED[1:]:
+                    headings = [h for h in title if h in v]
+                    if headings and not v.split(headings[0], 1)[1].split("\n## ", 1)[0].strip():
+                        problems.append(f"{rel}: empty verification section {headings[0]}")
         if kv.get("status") == "done" and kv.get("gate") == "yes" and kv.get("verify") != "passed":
             problems.append(f"{rel}: a gate task is closed without verify:passed")
-        runs = sorted(p for p in d.glob("FULLRUN-*.tsv") if p.stat().st_size > 0)
+        runs = sorted(d.glob("FULLRUN-*.tsv"))
+        if kv.get("status") == "done" and kv.get("gate") == "yes" and not runs:
+            problems.append(f"{rel}: missing milestone report FULLRUN-*.tsv")
         if kv.get("status") == "done" and kv.get("gate") == "yes" and runs:
-            red = [line.split("\t")[1] for line in runs[-1].read_text(encoding="utf-8").splitlines() if line.startswith(("fail\t", "stale\t", "timeout\t", "empty\t", "dup\t", "mem\t"))]
-            if red:
-                problems.append(f"{rel}: the milestone is closed while its latest full run ({runs[-1].name}) is red: {red}")
+            rows = runs[-1].read_text(encoding="utf-8").splitlines()
+            if not rows or any(not row.startswith("pass\t") or not row.split("\t")[1].strip() for row in rows):
+                problems.append(f"{rel}: incomplete or failed milestone report {runs[-1].name}")
         plan = d / "PLAN.md"
         if plan.exists() and kv.get("status") in {"done", "blocked"}:
             head = plan.read_text(encoding="utf-8")[:400]
@@ -214,15 +221,23 @@ def main() -> int:
     format2.check_tree(format2_tasks, problems)
 
     for rel, kv in tasks.items():
-        dep = kv.get("depends")
-        if dep and dep in tasks and MILESTONES:
+        for dep in filter(None, map(str.strip, kv.get("depends", "").split(","))):
+            if dep not in tasks:
+                problems.append(f"{rel}: missing dependency task {dep}")
+                continue
+            if kv.get("status") == "done" and tasks[dep].get("status") != "done":
+                problems.append(f"{rel}: unfinished dependency {dep}")
             mine = MILESTONES.get(kv.get("milestone", ""), 0)
             theirs = MILESTONES.get(tasks[dep].get("milestone", ""), 0)
             if theirs > mine:
-                problems.append(
-                    f"{rel} ({kv.get('milestone')}) depends on {dep} "
-                    f"({tasks[dep].get('milestone')}) — a later milestone"
-                )
+                problems.append(f"{rel} depends on {dep} in a later milestone")
+
+    graph = {name: set(filter(None, map(str.strip, data.get("depends", "").split(","))))
+             for name, data in tasks.items()}
+    try:
+        graphlib.TopologicalSorter(graph).prepare()
+    except graphlib.CycleError as exc:
+        problems.append(f"dependency cycle: {exc.args[1]}")
 
     if tasks and GATES_EXPECTED is not None and len(gates) != GATES_EXPECTED:
         problems.append(f"{len(gates)} gate tasks, expected {GATES_EXPECTED}: {gates}")

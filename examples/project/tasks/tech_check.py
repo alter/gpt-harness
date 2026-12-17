@@ -54,15 +54,19 @@ def documented(repo: pathlib.Path, dep: str) -> bool:
 def main() -> int:
     base = sys.argv[1] if len(sys.argv) > 1 else "HEAD~1"
     repo = pathlib.Path(subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=True).stdout.strip())
-    changed = subprocess.run(["git", "diff", "--name-only", f"{base}..HEAD"], cwd=repo, capture_output=True, text=True, check=True).stdout.split()
+    changed = subprocess.run(["git", "diff", "--name-only", "-z", base], cwd=repo, capture_output=True, text=True, check=True).stdout.strip("\0").split("\0")
+    new = subprocess.check_output(["git", "ls-files", "--others", "--exclude-standard", "-z"], cwd=repo, text=True).strip("\0").split("\0")
+    changed += new
     missing: list[str] = []
     for path in changed:
         kind = kind_of(path)
         if not kind:
             continue
-        diff = subprocess.run(["git", "diff", "-U0", f"{base}..HEAD", "--", path], cwd=repo, capture_output=True, text=True, check=True).stdout
+        diff = subprocess.run(["git", "diff", "-U0", base, "--", path], cwd=repo, capture_output=True, text=True, check=True).stdout
         added = [line[1:] for line in diff.splitlines() if line.startswith("+") and not line.startswith("+++")]
         removed = [line[1:] for line in diff.splitlines() if line.startswith("-") and not line.startswith("---")]
+        if path in new:
+            added = (repo / path).read_text().splitlines()
         for dep in sorted(names(kind, added) - names(kind, removed)):
             if not documented(repo, dep):
                 missing.append(f"{path}: new dependency {dep} has no docs/tech/{dep.rsplit('/', 1)[-1]}@<version>.md")

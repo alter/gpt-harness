@@ -25,3 +25,10 @@ status: draft
 ```
 
 Reserve long tests for a milestone gate. Validate the tree with python3 tasks/check.py.
+
+In a freshly initialized project complete docs/PROJECT.md and its capability ledger before a
+night run. Identify the agreed fast and full tiers and policy for external effects. Keep full
+tests for milestones. Run python3 scripts/project_check.py --refresh-fingerprint and then
+python3 scripts/project_check.py. Do not mark intake completed with unresolved placeholders.
+Night plans use "test -f relative/path", "test -s relative/path", "test -d relative/path" or
+the exact name of an owner-supplied check. Use a unique T-number for every checkbox in Tasks.

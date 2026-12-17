@@ -14,3 +14,5 @@ __pycache__/
 *.key
 *.p12
 backups/
+/.gpt-harness/
+.ruff_cache/

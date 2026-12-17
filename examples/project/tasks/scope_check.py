@@ -43,9 +43,10 @@ def main() -> int:
     own = str(task_dir.relative_to(pathlib.Path(top).resolve())) + "/"
     patterns = declared(task_dir) + [own, *ALWAYS_ALLOWED]
     changed = subprocess.run(
-        ["git", "diff", "--name-only", f"{base}..HEAD"], cwd=top, capture_output=True, text=True, check=True
-    ).stdout.split()
-    outside = [c for c in changed if not allowed(c, patterns)]
+        ["git", "diff", "--no-renames", "--name-only", "-z", base], cwd=top, capture_output=True, text=True, check=True
+    ).stdout.strip("\0").split("\0")
+    changed += subprocess.check_output(["git", "ls-files", "--others", "--exclude-standard", "-z"], cwd=top, text=True).strip("\0").split("\0")
+    outside = [c for c in changed if c and not c.startswith(".gpt-harness/") and not allowed(c, patterns)]
     if outside:
         print(f"changed outside the declared write set of {own.rstrip('/')}:")
         for c in outside:

@@ -1,0 +1,1 @@
+Run docs/plans/p.md by the harness-run procedure in your system prompt. This is a non-interactive run: do not ask anything.

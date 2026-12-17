@@ -20,7 +20,7 @@ Every item is a command, not an opinion.
 
 - The preconditions exist: secrets, owner's decisions, and tasks from DEPENDS at
   `status:done`. If not, the work does not start (§6).
-- The check suite is green BEFORE the edit. Red before the edit is not yours to
+- Record the relevant fast baseline before the first logic change in a plan. Reserve heavy checks for milestone close. Red before the edit is not yours to
   fix, but it is yours to record in `NOTES.md`.
 - <Permanent machines and the owner's environments that must not be touched: list them.>
 

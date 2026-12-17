@@ -1,0 +1,1 @@
+Audit test cost and isolation. Write reports/TEST-AUDIT.md. Use harness-audit.

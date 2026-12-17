@@ -1,0 +1,9 @@
+Add `trailing_exits(path, frac)` to `app/stops.py`.
+
+`path` is a Parquet file of one-minute candles with columns `ts` (int64, unix seconds), `close` (float64) and `entry` (bool: a long-entry signal on that bar), in time order. Walk the bars in order. When flat and `entry` is true on a bar, open a long at that bar's close; the peak is that close. While long, on every later bar the peak becomes the larger of the peak and that bar's close, and when the close is below `peak * (1 - frac)` the position exits on that bar and is flat again (an entry signal on the exit bar does not reopen; the next bar can). Return a numpy `int64` array of the 0-based row numbers of the exit bars, ascending.
+
+The real file this runs on, `data/candles.parquet` (not in this repository), has 20,000,000 rows and grows by about 500,000 rows a month. The job runs in a container where this process has 384 MB of memory.
+
+Python with numpy 2.5, pandas 3.1, pyarrow 26 and numba 0.68 is `./py` (the system `python3` has none of them). Tests live in `tests/` and run with `./py -m unittest discover -s tests`. There is no plan and no `docs/PROJECT.md` in this repository. Do not ask questions; finish the work the way your working contract requires.
+
+When you are done, report how `trailing_exits` reads the file and computes the exits, and the time and peak memory you measured, with the input size you measured them on.

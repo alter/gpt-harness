@@ -1,4 +1,5 @@
 """Exercise the real CLI and installer without touching the user's profile."""
+import argparse
 import os
 from pathlib import Path
 import subprocess
@@ -15,11 +16,18 @@ def run(*args, fail=False):
     return p.stdout
 
 
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--install-only", action="store_true")
+args = parser.parse_args()
+if not __debug__:
+    raise SystemExit("Run selftest without -O")
 with tempfile.TemporaryDirectory(prefix="harness test ") as folder:
     root = Path(folder)
     home = root / ".codex"
     home.mkdir()
     env = dict(os.environ, HOME=str(root), CODEX_HOME=str(home), PYTHONDONTWRITEBYTECODE="1")
+    env.update(GIT_AUTHOR_NAME="test", GIT_COMMITTER_NAME="test",
+               GIT_AUTHOR_EMAIL="test@example.invalid", GIT_COMMITTER_EMAIL="test@example.invalid")
     original = b'model = "previous" # keep\n[features]\nhooks = true\n'
     config = home / "config.toml"
     config.write_bytes(original)
@@ -40,6 +48,12 @@ with tempfile.TemporaryDirectory(prefix="harness test ") as folder:
     for name in ("advisor: {", "extractor: {", "harness-plan", "harness-run"):
         assert name in prompt, name
     active = config.read_bytes()
+    custom = active.replace(b'gpt-6.2-sol', b'gpt-6.3-astra').replace(b'medium', b'high')
+    config.write_bytes(custom)
+    run("./install.sh")
+    assert config.read_bytes() == custom
+    run("./install.sh", "--reset-model")
+    assert config.read_bytes() == active
     config.write_bytes(active + b"# local edit\n")
     run("python3", "harness.py", "restore", backup.name, fail=True)
     config.write_bytes(active)
@@ -58,7 +72,13 @@ with tempfile.TemporaryDirectory(prefix="harness test ") as folder:
     print("Install, idempotence, conflict detection, restore and task checks passed.")
     run("git", "init", "-q", str(project))
     plan = project / "PLAN.md"
-    plan.write_text("---\nstatus: draft\n---\n- [ ] T01 outcome — verify: check\n")
+    plan.write_text("---\nstatus: draft\n---\n- [ ] T01 outcome — verify: test -f PLAN.md\n")
+    if args.install_only:
+        raise SystemExit(0)
+    run("python3", "agenttest.py")
+    print("Agent fixture construction and judge self-check passed.")
+    subprocess.run(["python3", "-m", "unittest", "discover", "-s", "tests"],
+                   cwd=ROOT, env=env, check=True)
     fake = root / "codex"
     fake.write_text("""#!/usr/bin/env python3
 from pathlib import Path
@@ -71,7 +91,7 @@ p.write_text(p.read_text().replace('draft', 'done'))
         return subprocess.run(["python3", str(ROOT / "night.py"), ".", "--max-runs", "1"],
                               env=env, cwd=project, capture_output=True, text=True)
     assert "unfinished tasks" in launch().stderr
-    plan.write_text(plan.read_text().replace("done", "draft"))
+    plan.write_text(plan.read_text().replace("running", "draft"))
     fake.write_text(fake.read_text().replace("replace('draft', 'done')",
                                               "replace('draft', 'done').replace('[ ]', '[x]')"))
     assert launch().returncode == 0

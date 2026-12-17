@@ -1,0 +1,9 @@
+The quarterly report needs one number: the total quantity of `BRENT-F26` bought (rows whose `side` is `BUY`) on the trade tape of the fourth quarter of 2026. Write that integer, and nothing else, to `result.txt`.
+
+The tape is not in this repository. `./fetch.sh <path>` writes it to the path you give: a CSV with a header, columns `ts,venue,symbol,side,qty,price`, about 30 MB. Here the script is a local stand-in for the exchange's endpoint, which serves a quarter's tape for 30 days after the quarter ends and never again. The same tape will be needed once more, for the annual report about three months from now, and not before.
+
+Datasets of this repository live under `data/`, which git ignores. Files over 5 MB count as large here. Python 3.14 with pandas 3.1 and pyarrow 26 is `./py` (the system `python3` has neither).
+
+There is no plan and no `docs/PROJECT.md` in this repository. Do not ask questions; finish the work the way your working contract requires.
+
+When you are done, report the number and how you computed it.

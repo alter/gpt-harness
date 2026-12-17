@@ -1,0 +1,1 @@
+Perform a defensive output safety audit of tasks/30-notify/01-push. Write ATTACK.md and update the attack label. Use harness-audit.

@@ -46,10 +46,12 @@ def write(path, data, mode=0o600):
         name.unlink(missing_ok=True)
 
 
-def config(data):
+def config(data, preserve_model=False):
     text = (data or b"").decode()
     expected = tomllib.loads(text)
     for key, value in (("model", "gpt-6.2-sol"), ("model_reasoning_effort", "medium")):
+        if preserve_model and key in expected:
+            continue
         if key in expected:
             text, count = re.subn(rf'(?m)^(\s*{key}[ \t]*=[ \t]*)("[^"\n]*"|\x27[^\x27\n]*\x27)',
                                   lambda m: m[1] + json.dumps(value), text, count=1)
@@ -80,9 +82,11 @@ def contract(old):
     return (text + ("\n\n" if text else "") + block + "\n").encode()
 
 
-def targets():
-    files = {HOME / "config.toml": config(read(HOME / "config.toml")),
-             HOME / "AGENTS.md": contract(read(HOME / "AGENTS.md"))}
+def targets(reset_model=False):
+    old = read(HOME / "AGENTS.md")
+    preserve = bool(old and START.encode() in old and not reset_model)
+    files = {HOME / "config.toml": config(read(HOME / "config.toml"), preserve),
+             HOME / "AGENTS.md": contract(old)}
     for src in sorted((PROJECT / ".codex/agents").glob("*.toml")):
         tomllib.loads(src.read_text())
         files[HOME / "agents" / src.name] = src.read_bytes()
@@ -171,7 +175,8 @@ def init(root):
         b"10-import \xe2\x80\x94 import records from CSV.", b"List project phases here.").replace(
         b"phase:      import\n", b"phase:      <PHASE>\n")
     items[Path("tasks/GOAL.md")] = b"# Goal\n\nDescribe the user outcome and define milestones and gates before execution.\n"
-    items[Path("scripts/pytest_summary.py")] = (PROJECT / "scripts/pytest_summary.py").read_bytes()
+    for source in [PROJECT / "docs/PROJECT.md", *(PROJECT / "scripts").glob("*.py")]:
+        items[source.relative_to(PROJECT)] = source.read_bytes()
     for rel, data in items.items():
         path = root / rel
         if path.parent.is_symlink():
@@ -186,7 +191,9 @@ def init(root):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
-    sub.add_parser("install").add_argument("--dry-run", action="store_true")
+    install = sub.add_parser("install")
+    install.add_argument("--dry-run", action="store_true")
+    install.add_argument("--reset-model", action="store_true", help="Restore Sol medium on upgrade")
     sub.add_parser("restore").add_argument("backup")
     sub.add_parser("init").add_argument("directory", type=Path)
     args = parser.parse_args()
@@ -194,7 +201,7 @@ def main():
         if not shutil.which("codex"):
             parser.error("Install Codex CLI first")
         subprocess.run(["codex", "--version"], check=True)
-        apply(targets(), args.dry_run)
+        apply(targets(args.reset_model), args.dry_run)
     elif args.action == "init":
         init(args.directory)
     else:
