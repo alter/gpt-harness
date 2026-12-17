@@ -183,7 +183,13 @@ def restore(name):
     allowed.update(SKILLS / src.parent.name / src.name for src in (ROOT / "skills").glob("harness-*/SKILL.md"))
     for idx, row in enumerate(json.loads((folder / "manifest.json").read_text())):
         p = Path(row["path"])
-        if p not in allowed or digest(read(p)) != row["after"]:
+        if p not in allowed:
+            raise ValueError(f"Unknown backup target: {p}")
+        # A full snapshot includes files this installation never wrote.
+        # Later Codex trust decisions in those files belong to the user.
+        if row["before"] == row["after"]:
+            continue
+        if digest(read(p)) != row["after"]:
             raise ValueError(f"Unknown or modified since backup: {p}")
         data = read(folder / str(idx))
         if digest(data) != row["before"]:
