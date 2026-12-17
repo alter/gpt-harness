@@ -1,0 +1,208 @@
+"""Portable installer and project bootstrap for Codex CLI."""
+import argparse
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import tomllib
+
+ROOT = Path(__file__).resolve().parent
+PROJECT = ROOT / "examples/project"
+HOME = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").expanduser().absolute()
+SKILLS = Path.home() / ".agents/skills"
+BACKUPS = HOME / "gpt-harness/backups"
+START = "<!-- gpt-harness begin -->"
+END = "<!-- gpt-harness end -->"
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest() if data is not None else None
+
+
+def read(path):
+    if path.is_symlink():
+        raise ValueError(f"Refusing symlink: {path}")
+    return path.read_bytes() if path.exists() else None
+
+
+def write(path, data, mode=0o600):
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if data is None:
+        path.unlink(missing_ok=True)
+        return
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+        name = Path(tmp.name)
+        tmp.write(data)
+    try:
+        name.chmod(mode)
+        name.replace(path)
+    finally:
+        name.unlink(missing_ok=True)
+
+
+def config(data):
+    text = (data or b"").decode()
+    expected = tomllib.loads(text)
+    for key, value in (("model", "gpt-6.2-sol"), ("model_reasoning_effort", "medium")):
+        if key in expected:
+            text, count = re.subn(rf'(?m)^(\s*{key}[ \t]*=[ \t]*)("[^"\n]*"|\x27[^\x27\n]*\x27)',
+                                  lambda m: m[1] + json.dumps(value), text, count=1)
+            if not count:
+                raise ValueError(f"Unsupported setting syntax for {key}")
+        else:
+            text = f'{key} = "{value}"\n' + text
+        expected[key] = value
+    if expected.get("agents", {}).get("enabled") is False:
+        raise ValueError("agents.enabled is false. Resolve this setting before installing roles.")
+    if "agents" not in expected:
+        text = text.rstrip() + "\n\n[agents]\nenabled = true\nmax_concurrent_threads_per_session = 2\n"
+        expected["agents"] = {"enabled": True, "max_concurrent_threads_per_session": 2}
+    if tomllib.loads(text) != expected:
+        raise ValueError("Unexpected configuration change")
+    return text.encode()
+
+
+def contract(old):
+    text = (old or b"").decode()
+    if text.count(START) != text.count(END) or text.count(START) > 1:
+        raise ValueError("Malformed AGENTS.md markers")
+    block = START + "\n" + (PROJECT / "AGENTS.md").read_text().strip() + "\n" + END
+    if START in text:
+        if text.index(START) > text.index(END):
+            raise ValueError("Reversed AGENTS.md markers")
+        return (text.split(START)[0] + block + text.split(END)[1]).encode()
+    return (text + ("\n\n" if text else "") + block + "\n").encode()
+
+
+def targets():
+    files = {HOME / "config.toml": config(read(HOME / "config.toml")),
+             HOME / "AGENTS.md": contract(read(HOME / "AGENTS.md"))}
+    for src in sorted((PROJECT / ".codex/agents").glob("*.toml")):
+        tomllib.loads(src.read_text())
+        files[HOME / "agents" / src.name] = src.read_bytes()
+    for src in sorted((ROOT / "skills").glob("harness-*/SKILL.md")):
+        files[SKILLS / src.parent.name / src.name] = src.read_bytes()
+    return files
+
+
+def apply(files, dry=False, restoring=False):
+    before = {p: read(p) for p in files}
+    changed = [p for p in files if files[p] != before[p]]
+    if not changed:
+        print("Already up to date.")
+        return
+    if not restoring:
+        for p in changed:
+            if before[p] is not None and p not in (HOME / "config.toml", HOME / "AGENTS.md"):
+                previous = [json.loads(f.read_text()) for f in BACKUPS.glob("*/manifest.json")]
+                if not any(row["path"] == str(p) and row["after"] == digest(before[p])
+                           for rows in previous for row in rows):
+                    raise ValueError(f"Existing unmanaged file: {p}")
+    for p in changed:
+        print("Update", p)
+    if dry:
+        return
+    backup = BACKUPS / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    backup.mkdir(mode=0o700, parents=True)
+    rows = []
+    for idx, p in enumerate(files):
+        old = before[p]
+        mode = p.stat().st_mode & 0o777 if old is not None else 0o600
+        if old is not None:
+            write(backup / str(idx), old)
+        rows.append(dict(path=str(p), mode=mode, before=digest(old), after=digest(files[p])))
+    write(backup / "manifest.json", json.dumps(rows, indent=2).encode())
+    print("Backup:", backup)
+    done = []
+    try:
+        for row in rows:
+            p = Path(row["path"])
+            if p not in changed:
+                continue
+            if read(p) != before[p]:
+                raise ValueError(f"Concurrent modification: {p}")
+            write(p, files[p], row["mode"])
+            done.append(row)
+        if not restoring:
+            subprocess.run(["codex", "features", "list"], check=True, stdout=subprocess.DEVNULL, cwd=HOME)
+    except BaseException:
+        for row in reversed(done):
+            p = Path(row["path"])
+            try:
+                if digest(read(p)) != row["after"]:
+                    print(f"Preserved concurrent edit: {p}", file=sys.stderr)
+                    continue
+                write(p, before[p], row["mode"])
+            except (OSError, ValueError) as exc:
+                print(f"Rollback failed for {p}: {exc}", file=sys.stderr)
+        raise
+
+
+def restore(name):
+    if not re.fullmatch(r"\d{8}T\d{12}Z", name):
+        raise ValueError("Expected backup directory name")
+    folder = BACKUPS / name
+    files = {}
+    allowed = {HOME / "config.toml", HOME / "AGENTS.md"}
+    allowed.update(HOME / "agents" / src.name for src in (PROJECT / ".codex/agents").glob("*.toml"))
+    allowed.update(SKILLS / src.parent.name / src.name for src in (ROOT / "skills").glob("harness-*/SKILL.md"))
+    for idx, row in enumerate(json.loads((folder / "manifest.json").read_text())):
+        p = Path(row["path"])
+        if p not in allowed or digest(read(p)) != row["after"]:
+            raise ValueError(f"Unknown or modified since backup: {p}")
+        data = read(folder / str(idx))
+        if digest(data) != row["before"]:
+            raise ValueError("Invalid backup checksum")
+        files[p] = data
+    apply(files, restoring=True)
+
+
+def init(root):
+    root = root.resolve(strict=True)
+    items = {p.relative_to(PROJECT): p.read_bytes() for p in (PROJECT / "tasks").iterdir()
+             if p.is_file() and p.name != "GOAL.md"}
+    items[Path("tasks/README.md")] = items[Path("tasks/README.md")].replace(
+        b"10-import \xe2\x80\x94 import records from CSV.", b"List project phases here.").replace(
+        b"phase:      import\n", b"phase:      <PHASE>\n")
+    items[Path("tasks/GOAL.md")] = b"# Goal\n\nDescribe the user outcome and define milestones and gates before execution.\n"
+    items[Path("scripts/pytest_summary.py")] = (PROJECT / "scripts/pytest_summary.py").read_bytes()
+    for rel, data in items.items():
+        path = root / rel
+        if path.parent.is_symlink():
+            raise ValueError("Refusing linked project directory")
+        if not path.exists() and not path.is_symlink():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("xb") as out:
+                out.write(data)
+            print("Created", rel)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="action", required=True)
+    sub.add_parser("install").add_argument("--dry-run", action="store_true")
+    sub.add_parser("restore").add_argument("backup")
+    sub.add_parser("init").add_argument("directory", type=Path)
+    args = parser.parse_args()
+    if args.action == "install":
+        if not shutil.which("codex"):
+            parser.error("Install Codex CLI first")
+        subprocess.run(["codex", "--version"], check=True)
+        apply(targets(), args.dry_run)
+    elif args.action == "init":
+        init(args.directory)
+    else:
+        restore(args.backup)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, OSError, subprocess.CalledProcessError) as exc:
+        raise SystemExit(str(exc))

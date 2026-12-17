@@ -1,0 +1,26 @@
+TASK: Deduplicate incoming rows
+
+GOAL
+  Preserve exactly one row per external id after retry.
+
+CONTEXT
+  tasks/GOAL.md
+  tasks/PROTOCOL.md
+  tasks/DECISIONS.md
+
+SCOPE
+  + 01-key and record selection
+  − Changes to the source CSV format.
+
+OUTCOME
+  src/importer.py
+
+VERIFY (QA)
+  1. [fast] Run tests/test_importer.py::test_replay
+  2. [fast] Reverse control: disable deduplication in a scratch copy and observe duplicate rows in the corresponding check.
+
+ROLE
+  BACK
+
+DEPENDS
+  (none)

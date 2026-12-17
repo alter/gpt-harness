@@ -1,0 +1,26 @@
+TASK: Identify repeated rows
+
+GOAL
+  Preserve exactly one row per external id after retry.
+
+CONTEXT
+  tasks/GOAL.md
+  tasks/PROTOCOL.md
+  tasks/DECISIONS.md
+
+SCOPE
+  + Use external id as the stable key
+  − Changes to the source CSV format.
+
+OUTCOME
+  src/keys.py
+
+VERIFY (QA)
+  1. [fast] Run tests/test_keys.py::test_repeated_id
+  2. [fast] Reverse control: disable deduplication in a scratch copy and observe duplicate rows in the corresponding check.
+
+ROLE
+  BACK
+
+DEPENDS
+  (none)

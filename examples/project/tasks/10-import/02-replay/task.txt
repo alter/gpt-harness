@@ -1,0 +1,26 @@
+TASK: Milestone acceptance
+
+GOAL
+  Preserve exactly one row per external id after retry.
+
+CONTEXT
+  tasks/GOAL.md
+  tasks/PROTOCOL.md
+  tasks/DECISIONS.md
+
+SCOPE
+  + Replay against a disposable database
+  − Changes to the source CSV format.
+
+OUTCOME
+  Replay report in this task directory
+
+VERIFY (QA)
+  1. [full, heavy] Run tests/integration/test_replay.py at milestone close
+  2. [full] Reverse control: disable deduplication in a scratch copy and observe duplicate rows in the corresponding check.
+
+ROLE
+  QA
+
+DEPENDS
+  10-import/01-dedup

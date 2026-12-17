@@ -1,0 +1,26 @@
+TASK: CSV import
+
+GOAL
+  Preserve exactly one row per external id after retry.
+
+CONTEXT
+  tasks/GOAL.md
+  tasks/PROTOCOL.md
+  tasks/DECISIONS.md
+
+SCOPE
+  + 01-dedup and 02-replay
+  − Changes to the source CSV format.
+
+OUTCOME
+  Importer and replay report
+
+VERIFY (QA)
+  1. [fast] Confirm both child outcomes
+  2. [fast] Reverse control: disable deduplication in a scratch copy and observe duplicate rows in the corresponding check.
+
+ROLE
+  BACK
+
+DEPENDS
+  (none)

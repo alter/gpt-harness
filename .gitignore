@@ -1,0 +1,16 @@
+/.codex/
+/.agents/
+/AGENTS.md
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.DS_Store
+.env
+.env.*
+*.log
+*.bak
+*.pem
+*.key
+*.p12
+backups/
