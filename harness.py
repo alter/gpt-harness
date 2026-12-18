@@ -122,12 +122,9 @@ def targets(reset_model=False):
     return files
 
 
-def apply(files, dry=False, restoring=False):
+def apply(files, dry=False, restoring=False, checkpoint=None):
     before = {p: read(p) for p in files}
     changed = [p for p in files if files[p] != before[p]]
-    if not changed:
-        print("Already up to date.")
-        return
     if not restoring:
         for p in changed:
             if before[p] is not None and p not in (HOME / "config.toml", HOME / "AGENTS.md", HOME / "hooks.json"):
@@ -135,6 +132,22 @@ def apply(files, dry=False, restoring=False):
                 if not any(row["path"] == str(p) and row["after"] == digest(before[p])
                            for rows in previous for row in rows):
                     raise ValueError(f"Existing unmanaged file: {p}")
+    activate = None
+    if checkpoint:
+        from functools import partial
+        import checkpoint_install
+        pending = checkpoint_install.prepare(checkpoint, dry)
+        if not dry:
+            activate = partial(checkpoint_install.activate, *pending, read, write)
+    apply_changes(files, before, changed, dry, restoring, activate)
+
+
+def apply_changes(files, before, changed, dry, restoring, activate):
+    if not changed:
+        if activate:
+            activate()
+        print("gpt-harness files: Already up to date.")
+        return
     for p in changed:
         print("Update", p)
     if dry:
@@ -162,6 +175,8 @@ def apply(files, dry=False, restoring=False):
             done.append(row)
         if not restoring:
             subprocess.run(["codex", "features", "list"], check=True, stdout=subprocess.DEVNULL, cwd=HOME)
+        if activate:
+            activate()
     except BaseException:
         for row in reversed(done):
             p = Path(row["path"])
@@ -227,6 +242,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
     install = sub.add_parser("install")
+    wrapper = install.add_mutually_exclusive_group()
+    wrapper.add_argument("--checkpoint", nargs="?", const="standalone", default="standalone",
+                         choices=("standalone", "bash", "zsh"),
+                         help="Install codex-checkpoint (default), optionally configure Bash or Zsh")
+    wrapper.add_argument("--no-checkpoint", dest="checkpoint", action="store_const", const=None,
+                         help="Skip codex-checkpoint without removing an existing installation")
     install.add_argument("--dry-run", action="store_true")
     install.add_argument("--reset-model", action="store_true", help="Restore Sol medium on upgrade")
     sub.add_parser("restore").add_argument("backup")
@@ -241,7 +262,7 @@ def main():
         if not shutil.which("codex"):
             parser.error("Install Codex CLI first")
         subprocess.run(["codex", "--version"], check=True)
-        apply(targets(args.reset_model), args.dry_run)
+        apply(targets(args.reset_model), args.dry_run, checkpoint=args.checkpoint)
         if not args.dry_run:
             print("Review the five gpt-harness-runtime hooks in Codex /hooks. Untrusted hooks are skipped.")
     elif args.action == "init":

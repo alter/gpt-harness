@@ -38,11 +38,11 @@ with tempfile.TemporaryDirectory(prefix="harness test ") as folder:
     rules = home / "AGENTS.md"
     rules.write_text("# Existing contract")
     config.write_bytes(b"[agents]\nenabled = false\n")
-    run("./install.sh", fail=True)
+    run("./install.sh", "--no-checkpoint", fail=True)
     config.write_bytes(original)
-    run("./install.sh", "--dry-run")
+    assert "Checkpoint launcher:" in run("./install.sh", "--dry-run")
     assert config.read_bytes() == original
-    run("./install.sh")
+    run("./install.sh", "--no-checkpoint")
     assert tomllib.loads(config.read_text())["model"] == "gpt-6.2-sol"
     registered = json.loads(hooks.read_bytes())["hooks"]
     assert len(registered) == 5 and len(registered["PreToolUse"]) == 2
@@ -59,16 +59,16 @@ with tempfile.TemporaryDirectory(prefix="harness test ") as folder:
     assert rules.read_text().startswith("# Existing contract")
     backup, = (home / "gpt-harness/backups").iterdir()
     assert (backup / "0").read_bytes() == original
-    assert "Already up to date" in run("./install.sh")
+    assert "Already up to date" in run("./install.sh", "--no-checkpoint")
     prompt = run("codex", "debug", "prompt-input")
     for name in ("advisor: {", "extractor: {", "harness-plan", "harness-run"):
         assert name in prompt, name
     active = config.read_bytes()
     custom = active.replace(b'gpt-6.2-sol', b'gpt-6.3-astra').replace(b'medium', b'high')
     config.write_bytes(custom)
-    run("./install.sh")
+    run("./install.sh", "--no-checkpoint")
     assert config.read_bytes() == custom
-    run("./install.sh", "--reset-model")
+    run("./install.sh", "--no-checkpoint", "--reset-model")
     assert config.read_bytes() == active
     config.write_bytes(active + b"# local edit\n")
     run("python3", "harness.py", "restore", backup.name, fail=True)
@@ -121,7 +121,7 @@ if [ "$1" = "features" ]; then
     exit 1
 fi
 """)
-    run("./install.sh", fail=True)
+    run("./install.sh", "--no-checkpoint", fail=True)
     assert config.read_text().endswith("# concurrent change\n")
     assert rules.read_text() == "# Existing contract"
     import runpy
