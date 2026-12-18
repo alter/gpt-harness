@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -17,13 +18,17 @@ class Hooks(unittest.TestCase):
         self.script = self.home / "runtime.py"
         self.script.write_bytes((ROOT / "runtime.py").read_bytes())
 
-    def hook(self, event, **kwargs):
+    def hook(self, event, limit=None, **kwargs):
         data = dict(session_id="s", model="gpt-6.2-sol", hook_event_name=event, **kwargs)
+        env = os.environ.copy()
+        env.pop("GPT_HARNESS_MAX_AGENTS", None)
+        if limit is not None:
+            env["GPT_HARNESS_MAX_AGENTS"] = str(limit)
         output = subprocess.check_output(
             [sys.executable, self.script],
             input=json.dumps(data),
             text=True,
-            env=dict(os.environ, GPT_HARNESS_MAX_AGENTS="2"),
+            env=env,
         )
         return json.loads(output)
 
@@ -68,10 +73,41 @@ class Hooks(unittest.TestCase):
         for path in self.home.glob("*.sqlite*"):
             self.assertNotIn(b"private_marker", path.read_bytes())
 
-    def test_budget(self):
+    def spawn(self, message, role="reviewer", **kwargs):
+        return self.hook("PreToolUse", tool_name="collaborationspawn_agent",
+                         tool_input={"agent_type": role, "message": message}, **kwargs)
+
+    def test_long_session(self):
+        for i in range(15):
+            self.assertFalse(self.spawn(f"Review task {i}"))
+
+    def test_repeat_guard(self):
         for i in range(3):
-            result = self.hook("PreToolUse", tool_name="collaborationspawn_agent", tool_use_id=str(i))
+            self.assertFalse(self.spawn("private_marker A", tool_use_id=str(i)))
+        denied = self.spawn("  private_marker   A ", tool_use_id="new")
+        self.assertEqual(denied["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertFalse(self.spawn("private_marker A", role="implementer"))
+        self.assertFalse(self.spawn("private_marker B"))
+        for path in self.home.glob("*.sqlite*"):
+            self.assertNotIn(b"private_marker", path.read_bytes())
+
+    def test_retry_window(self):
+        args = dict(tool_name="spawn_agent", tool_input={"items": [{"type": "text", "text": "A"}]})
+        self.assertFalse(self.hook("PreToolUse", limit=1, **args))
+        self.assertTrue(self.spawn("A", role="default", limit=1))
+        db = sqlite3.connect(self.home / "activity.sqlite")
+        self.addCleanup(db.close)
+        with db:
+            db.execute("UPDATE events SET ts=ts-601 WHERE kind='spawn'")
+        self.assertFalse(self.hook("PreToolUse", limit=1, **args))
+
+    def test_budget(self):
+        self.assertTrue(self.spawn("A", limit=0))
+        for i in range(3):
+            result = self.hook("PreToolUse", tool_name="collaborationspawn_agent",
+                               tool_use_id=str(i), limit=2)
             self.assertEqual(bool(result), i == 2)
+        self.assertFalse(self.spawn("B", limit=2))
 
     def test_no_fake_evidence(self):
         self.hook("SubagentStart", agent_id="a", agent_type="reviewer")

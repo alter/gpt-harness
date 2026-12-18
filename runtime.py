@@ -167,6 +167,21 @@ def tag(value):
     return value if isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9_.-]{1,64}", value) else ""
 
 
+def spawn_key(data):
+    args = data.get("tool_input")
+    if not isinstance(args, dict):
+        args = {}
+    role = args.get("agent_type") or args.get("subagent_type") or "default"
+    task = args.get("message") or args.get("prompt") or args.get("items")
+    if isinstance(task, list) and len(task) == 1:
+        item = task[0]
+        if isinstance(item, dict) and item.get("type") == "text" and isinstance(item.get("text"), str):
+            task = item["text"]
+    if isinstance(task, str):
+        task = " ".join(task.split())
+    return key(json.dumps([role, task], sort_keys=True))
+
+
 def process(data):
     # Routine commands need no write transaction. Keep policy independent of storage.
     denial = None
@@ -209,18 +224,23 @@ def hook(db, data, denial):
         db.execute("DELETE FROM events WHERE ts < ?", (now - 30 * 86400,))
     if event == "PreToolUse":
         problem = denial
-        if tool in SPAWN and db is None:
-            problem = "Agent budget unavailable. Continue in the current thread."
+        if tool in SPAWN and agent:
+            problem = "Only the root may delegate."
+        elif tool in SPAWN and db is None:
+            problem = "Agent retry counter unavailable. Report the blocked delegation."
         elif tool in SPAWN:
-            value = os.getenv("GPT_HARNESS_MAX_AGENTS", "12")
-            limit = int(value) if re.fullmatch(r"[0-9]{1,8}", value) else 12
+            value = os.getenv("GPT_HARNESS_MAX_AGENTS", "3")
+            limit = int(value) if re.fullmatch(r"[0-9]{1,8}", value) else 3
+            # For spawn events group retries independently of the unique tool call ID.
+            call = spawn_key(data)
             count = db.execute(
-                "SELECT count(*) FROM events WHERE session=? AND kind='spawn'", (sid,)
+                """SELECT count(*) FROM events WHERE session=? AND agent='' AND kind='spawn'
+                   AND call=? AND ts>?""", (sid, call, now - 600)
             ).fetchone()[0]
-            if count >= limit:
-                problem = "Agent budget exhausted. Continue in the current thread."
-            elif agent:
-                problem = "Only the root may delegate."
+            if not limit:
+                problem = "Agent launches disabled by GPT_HARNESS_MAX_AGENTS."
+            elif count >= limit:
+                problem = "Repeated delegation blocked. Stop retrying this task and report the limitation."
             else:
                 event = "spawn"
         if problem:
