@@ -49,6 +49,36 @@ def write(path, data, mode=0o600):
         name.unlink(missing_ok=True)
 
 
+def statusline_config(text, expected):
+    # Leave explicit selections, disabled extensions and name collisions alone.
+    if ("status_line_provider" in expected.get("tui", {})
+            or "local-limits" in expected.get("mcp_servers", {})
+            or expected.get("features", {}).get("tui_extensions_statusline") is False):
+        return text
+    selection = 'status_line_provider = { server = "local-limits", tool = "statusline" }'
+    if "tui" in expected:
+        header = re.search(r"""(?m)^[ \t]*\[[ \t]*(?:tui|"tui"|'tui')[ \t]*\][ \t]*(?:#[^\r\n]*)?(?=\r?$)""", text)
+        if not header:
+            return text
+        text = text[:header.end()] + "\n" + selection + text[header.end():]
+    else:
+        text += "\n[tui]\n" + selection + "\n"
+    expected.setdefault("tui", {})["status_line_provider"] = {"server": "local-limits", "tool": "statusline"}
+    args = ["-I", str(HOME / "gpt-harness/statusline.py")]
+    servers = expected.setdefault("mcp_servers", {})
+    command = json.dumps(sys.executable, ensure_ascii=False)
+    arguments = json.dumps(args, ensure_ascii=False)
+    # TOML inline tables cannot be extended with a separate section.
+    inline = re.search(r"""(?m)^[ \t]*(?:mcp_servers|"mcp_servers"|'mcp_servers')[ \t]*=[ \t]*\{""", text)
+    if inline and "mcp_servers" in tomllib.loads(text[:inline.end()] + "}"):
+        entry = f"local-limits = {{ command = {command}, args = {arguments} }}"
+        text = text[:inline.end()] + entry + (", " if servers else "") + text[inline.end():]
+    else:
+        text += f"\n[mcp_servers.local-limits]\ncommand = {command}\nargs = {arguments}\n"
+    servers["local-limits"] = {"command": sys.executable, "args": args}
+    return text
+
+
 def config(data, preserve_model=False):
     text = (data or b"").decode()
     expected = tomllib.loads(text)
@@ -68,6 +98,7 @@ def config(data, preserve_model=False):
     if "agents" not in expected:
         text = text.rstrip() + "\n\n[agents]\nenabled = true\nmax_concurrent_threads_per_session = 2\n"
         expected["agents"] = {"enabled": True, "max_concurrent_threads_per_session": 2}
+    text = statusline_config(text, expected)
     if tomllib.loads(text) != expected:
         raise ValueError("Unexpected configuration change")
     return text.encode()
@@ -113,6 +144,7 @@ def targets(reset_model=False):
     code = (ROOT / "runtime.py").read_bytes()
     script = HOME / "gpt-harness" / f"runtime-{digest(code)}.py"
     files[script] = code
+    files[HOME / "gpt-harness/statusline.py"] = (ROOT / "statusline.py").read_bytes()
     files[HOME / "hooks.json"] = hook_config(script, read(HOME / "hooks.json"))
     for src in sorted((PROJECT / ".codex/agents").glob("*.toml")):
         tomllib.loads(src.read_text())
@@ -196,6 +228,7 @@ def restore(name):
     folder = BACKUPS / name
     files = {}
     allowed = {HOME / "config.toml", HOME / "AGENTS.md", HOME / "hooks.json", HOME / "gpt-harness/runtime.py"}
+    allowed.add(HOME / "gpt-harness/statusline.py")
     allowed.update(HOME / "agents" / src.name for src in (PROJECT / ".codex/agents").glob("*.toml"))
     allowed.update(SKILLS / src.parent.name / src.name for src in (ROOT / "skills").glob("harness-*/SKILL.md"))
     for idx, row in enumerate(json.loads((folder / "manifest.json").read_text())):
