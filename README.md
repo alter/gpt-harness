@@ -1,10 +1,10 @@
 # gpt-harness
 
-Настройки Codex CLI для разработки на Python. Основная сессия ведёт план и пишет код. Для больших выборок, ревью и спорных решений есть отдельные агенты. Задачи и результаты проверок хранятся в проекте, поэтому работу можно продолжить в новой сессии.
+gpt-harness configures Codex CLI for Python development. The main session manages the plan and writes code. Specialized agents can extract facts from large collections of sources, review changes, and help resolve conflicting evidence. Tasks and check results stay in your project so you can pick up where you left off in a new session.
 
-## Установка
+## Installation
 
-Нужны Git, Python 3.11+, POSIX shell и настроенный Codex CLI. Проверено на macOS с Codex 0.179.0. Доступ к моделям зависит от аккаунта. Для тестов приложения нужен pytest в его собственном окружении.
+You'll need Git, Python 3.11+, a POSIX shell, and a configured Codex CLI. We've tested the setup on macOS with Codex 0.179.0. Model availability depends on your account. Install pytest in your application's own environment to run its tests.
 
 ```sh
 git clone https://github.com/alter/gpt-harness.git
@@ -12,115 +12,135 @@ cd gpt-harness
 ./install.sh
 ```
 
-По умолчанию устанавливается и [codex-checkpoint](#чекпоинты-в-codex-cli). При каждом запуске нужны Git и доступ к GitHub, а для новой версии ещё venv, pip и доступ к PyPI. Чтобы сразу подключить обёртку к команде `codex`, выполни `./install.sh --checkpoint zsh` или `./install.sh --checkpoint bash`. Для установки без обёртки используй `./install.sh --no-checkpoint`.
+The installer also installs [codex-checkpoint](#checkpoints-in-codex-cli) by default. Each run requires Git and access to GitHub. Installing a new revision also requires venv, pip, and access to PyPI. To make the `codex` command use the wrapper, run `./install.sh --checkpoint zsh` or `./install.sh --checkpoint bash`. To skip the wrapper, run `./install.sh --no-checkpoint`. The installer handles the checkout for you.
 
-Открой новую сессию Codex и проверь пять записей gpt-harness-runtime через `/hooks`. Пока они не разрешены, Codex их пропускает. [Настройка и результаты живых проверок](docs/runtime.md). Установка действует для всех проектов пользователя. Для предварительного просмотра есть `./install.sh --dry-run`. Клонировать обёртку вручную не нужно.
+Open a new Codex session and review the five `gpt-harness-runtime` entries in `/hooks`. Codex skips each hook until you approve it. See [hook setup and live test results](docs/runtime.md) for details. The installation applies to all projects under your user account. Run `./install.sh --dry-run` to preview changes.
 
-| Куда | Что меняется |
+| Location | What changes |
 |---|---|
-| `$CODEX_HOME/config.toml` | При первой установке модель по умолчанию становится `gpt-6.2-sol`, effort — `medium`. Если таблицы agents нет, добавляется лимит двух дочерних потоков. Существующая таблица сохраняется. При явном отключении агентов установка останавливается |
-| `$CODEX_HOME/AGENTS.md` | Добавляется [контракт](examples/project/AGENTS.md) между маркерами gpt-harness. Существующий текст вне блока сохраняется |
-| `$CODEX_HOME/hooks.json` и `gpt-harness/runtime-<хеш>.py` | Ограничения команд и делегирования, локальная статистика. Просмотр через `python3 harness.py report` |
-| `$CODEX_HOME/agents/` | Четыре TOML-файла с ролями |
-| `~/.agents/skills/` | Пять навыков с префиксом harness- |
+| `$CODEX_HOME/config.toml` | The first installation sets the default model to `gpt-6.2-sol` and reasoning effort to `medium`. If the `agents` table is missing, the installer adds one with a limit of two concurrent child threads. It preserves an existing table and stops if agents are explicitly disabled. |
+| `$CODEX_HOME/AGENTS.md` | The installer adds the [execution contract](examples/project/AGENTS.md) between the gpt-harness markers and preserves text outside the block. |
+| `$CODEX_HOME/hooks.json` and `gpt-harness/runtime-<hash>.py` | Hooks enforce command and delegation limits and collect local statistics. Run `python3 harness.py report` to view them. |
+| `$CODEX_HOME/gpt-harness/statusline.py` | A local provider displays [color-coded usage limits](#color-coded-usage-limits). |
+| `$CODEX_HOME/agents/` | Four TOML files define the agent roles. |
+| `~/.agents/skills/` | Five skills use the `harness-` prefix. |
 
-По умолчанию `CODEX_HOME` равен `~/.codex`. Права доступа, доверенные проекты, существующие серверы MCP, авторизация и плагины остаются прежними. Если имя агента или навыка занято другим файлом, установка остановится до записи. После обновления репозитория запусти `./install.sh` повторно. При обновлении уже выбранные модель и effort сохраняются. Для возврата к Sol medium используй `./install.sh --reset-model`. Идентичные файлы пропускаются. Локальные правила проекта и настройки конкретной сессии могут переопределять глобальные.
+`CODEX_HOME` defaults to `~/.codex`. The installer preserves permissions, trusted projects, existing MCP servers, authentication settings, and plugins. If an unrelated file already occupies an agent or skill path, installation stops before writing any changes.
 
-## Цвет остатка лимитов
+After updating this repository, run `./install.sh` again. Upgrades preserve your model and reasoning effort and skip identical files. Use `./install.sh --reset-model` to switch back to Sol with medium effort. Project rules and session settings can override global settings.
 
-Установщик подключает локальный MCP-сервер `local-limits` из `$CODEX_HOME/gpt-harness/statusline.py`. После перезапуска Codex CLI строка показывает модель, уровень рассуждения, остаток контекста, использованные токены, доступные лимиты и ветку Git. Набор полей фиксирован. Проценты для `5h` и `weekly` означают остаток. Выше 20% он зелёный, от 11 до 20% оранжевый, от 0 до 10% красный.
+## Color-coded usage limits
 
-Установщик сохраняет явный выбор провайдера, включая `default`, и пропускает подключение, если имя сервера занято или расширения строки отключены. Для возврата к встроенным полям выбери **Default status line** в `/statusline`.
+The installer registers `$CODEX_HOME/gpt-harness/statusline.py` as a local MCP server named `local-limits`. Restart Codex CLI to see the new status line. It uses a fixed set of fields showing the model, reasoning effort, remaining context, tokens used, available limits, and Git branch.
 
-## Чекпоинты в Codex CLI
+Both `5h` and `weekly` show **how much of your allowance remains**.
 
-[codex-checkpoint](https://github.com/alter/codex-checkpoint) устанавливается вместе с gpt-harness и помогает продолжить работу в том же чате после сжатия контекста. Без указания оболочки установщик оставляет профили без изменений.
-
-| Команда | Результат |
+| Remaining | Color |
 |---|---|
-| `./install.sh --checkpoint zsh` | Добавляет функцию `codex` в `~/.zshrc` или в `$ZDOTDIR/.zshrc`, если переменная экспортирована |
-| `./install.sh --checkpoint bash` | Добавляет функцию `codex` в `~/.bashrc`. Для login shell проверь, что твой Bash-профиль загружает этот файл |
-| `./install.sh` или `./install.sh --checkpoint` | Устанавливает или обновляет обёртку без изменения профилей |
-| `./install.sh --no-checkpoint` | Пропускает установку и обновление обёртки. Уже установленная версия и настройки запуска сохраняются |
-| `./install.sh --checkpoint zsh --dry-run` | Показывает план без проверки GitHub и записи |
+| Above 20% | Green |
+| 11–20% | Orange |
+| 0–10% | Red |
 
-При каждом запуске установщик проверяет через `git ls-remote` последний коммит основной ветки codex-checkpoint на GitHub. Если для него ещё нет окружения, pip устанавливает этот коммит из Git. Нужны Python с venv и pip и Codex CLI с поддержкой `--remote`. Окружение хранится в `~/.local/share/gpt-harness/checkpoint/<коммит>`. Повторная установка использует готовое окружение. Чтобы обновить только что опубликованную обёртку, достаточно снова выполнить `./install.sh`. Если GitHub недоступен, установка завершится с ошибкой. Для работы без сети используй `--no-checkpoint`. Ссылка `current` переключится на новую ревизию после проверки запуска. Рабочие клоны и предыдущие окружения сохраняются. Если после принудительного завершения остался каталог с ошибкой `Unmanaged or incomplete environment`, убедись, что установка остановлена, переименуй указанный каталог и повтори установку.
+The installer respects an explicit provider selection, including `default`. It skips registration if the server name is taken or status line extensions are disabled. To return to the built-in fields, choose **Default status line** in `/statusline`.
 
-Открой новый терминал и проверь `type codex`. Существующий алиас или функция имеет приоритет. После подключения `codex` и `codex resume --last` запускают обёртку, `command codex` запускает исходный CLI. Без изменения профиля из любого каталога можно выполнить следующую команду.
+## Checkpoints in Codex CLI
+
+[codex-checkpoint](https://github.com/alter/codex-checkpoint) helps you continue in the same chat after context compaction. The installer leaves shell profiles untouched unless you specify a shell.
+
+| Command | Result |
+|---|---|
+| `./install.sh --checkpoint zsh` | Adds a `codex` function to `~/.zshrc` or to `$ZDOTDIR/.zshrc` if you export `ZDOTDIR`. |
+| `./install.sh --checkpoint bash` | Adds a `codex` function to `~/.bashrc`. For login shells, check that your Bash profile sources this file. |
+| `./install.sh` or `./install.sh --checkpoint` | Installs or updates the wrapper and leaves shell profiles unchanged. |
+| `./install.sh --no-checkpoint` | Skips wrapper installation and updates. Preserves any existing installation and launch settings. |
+| `./install.sh --checkpoint zsh --dry-run` | Previews changes without contacting GitHub or writing files. |
+
+On each wrapper installation or update, the installer uses `git ls-remote` to find the latest commit on the default branch of codex-checkpoint on GitHub. If that commit has no local environment yet, pip installs it from Git. You'll need Python with venv and pip and a version of Codex CLI that supports `--remote`.
+
+The installer reuses environments under `~/.local/share/gpt-harness/checkpoint/<commit>`. Run `./install.sh` again to pick up a newly published revision. If GitHub is unavailable, installation fails. Use `--no-checkpoint` to work offline.
+
+The `current` symlink switches to the new revision only after the installer verifies that it starts. Existing working copies and previous environments stay in place. If an interrupted installation leaves an `Unmanaged or incomplete environment` error, make sure the installer has stopped, rename the directory named in the error, and try again.
+
+Open a new terminal and run `type codex`. An existing alias or function takes precedence. Once the shell integration is active, `codex` and `codex resume --last` run the wrapper. Use `command codex` to run the original CLI. You can also launch the wrapper from any directory without editing your profile.
 
 ```sh
 "$HOME/.local/share/gpt-harness/checkpoint/current/bin/codex-checkpoint" resume --last
 ```
 
-Обёртка работает в новых интерактивных сессиях CLI. Команды вроде `codex exec` передаются исходному CLI. Активный агент сохраняет ход работы и запрашивает сжатие. Для восстановления при ручном `/compact` и автоматическом сжатии нужны [дополнительные обработчики](https://github.com/alter/codex-checkpoint#enable-recovery-for-manual-and-automatic-compaction). При необходимости выполни `~/.local/share/gpt-harness/checkpoint/current/bin/codex-checkpoint-hooks install` и проверь `/hooks`. Для отключения этих обработчиков замени `install` на `uninstall`.
+The wrapper handles new interactive CLI sessions and forwards commands such as `codex exec` to the original CLI. The active agent saves progress and requests compaction. Recovery after manual `/compact` or automatic compaction requires [additional hooks](https://github.com/alter/codex-checkpoint#enable-recovery-for-manual-and-automatic-compaction). To enable them, run `~/.local/share/gpt-harness/checkpoint/current/bin/codex-checkpoint-hooks install` and review `/hooks`. Replace `install` with `uninstall` to disable them.
 
-Для отключения обёртки удали блок между `# gpt-harness checkpoint begin` и `# gpt-harness checkpoint end` включительно и открой новый терминал. Для текущей оболочки используй `unset -f codex` в Zsh или Bash. Копия существующего профиля сохраняется рядом до записи. Команда `harness.py restore` не откатывает профиль и окружение обёртки.
+To disable the wrapper, remove the block from `# gpt-harness checkpoint begin` through `# gpt-harness checkpoint end`, including both markers, and open a new terminal. In the current Zsh or Bash session, run `unset -f codex`. The installer backs up an existing profile alongside the original before editing it. Shell profiles and wrapper environments are outside the scope of `harness.py restore`.
 
-## Роли
+## Agent roles
 
-| Роль | Модель | Когда вызывается |
+| Role | Model | When to use it |
 |---|---|---|
-| Основная сессия | Sol 6.2 medium | Повседневные задачи, реализация, тесты и координация |
-| [implementer](examples/project/.codex/agents/implementer.toml) | Sol 6.2 medium | По просьбе делегировать одну задачу с заданной областью записи |
-| [extractor](examples/project/.codex/agents/extractor.toml) | Luna 6 low | Извлечение фактов из большого независимого набора источников |
-| [reviewer](examples/project/.codex/agents/reviewer.toml) | Sol 6.2 high | Ревью собранного изменения поведения |
-| [advisor](examples/project/.codex/agents/advisor.toml) | Astra 6.3 xhigh | Разбор противоречивых свидетельств после диагностики |
+| Main session | Sol 6.2 medium | Everyday tasks, implementation, testing, and coordination |
+| [implementer](examples/project/.codex/agents/implementer.toml) | Sol 6.2 medium | When you ask to delegate one task with a defined set of files the agent may edit |
+| [extractor](examples/project/.codex/agents/extractor.toml) | Luna 6 low | Extracting facts from a large set of independent sources |
+| [reviewer](examples/project/.codex/agents/reviewer.toml) | Sol 6.2 high | Reviewing a complete behavior change |
+| [advisor](examples/project/.codex/agents/advisor.toml) | Astra 6.3 xhigh | Resolving conflicting evidence after diagnosis |
 
-Триггеры описаны в инструкциях для модели. Они не гарантируют вызов агента. Субагенты наследуют права родителя. Для advisor отключены shell, apps и plugins. Отдельной файловой песочницы это не создаёт. Список доступных моделей можно посмотреть через `codex debug models`.
+The model instructions describe when to delegate. They don't guarantee that an agent will run. Subagents inherit the parent's permissions. The advisor has shell access, apps, and plugins disabled but shares the parent's filesystem sandbox. Run `codex debug models` to list available models.
 
-## Первый проект
+## Your first project
 
-Обычные задачи работают сразу. Для дерева задач один раз выполни из каталога gpt-harness команду с путём к существующему проекту.
+You can start with everyday tasks immediately. To set up a task tree, run this command once from the gpt-harness directory, passing the path to an existing project.
 
 ```sh
 python3 harness.py init ../my-project
 ```
 
-Команда добавит шаблон `docs/PROJECT.md`, отсутствующие документы и валидаторы в `tasks/`, а также скрипты проверки проекта, изменённых файлов, покрытия и сводки pytest. Существующие файлы сохраняются. [Демонстрационные задачи](examples/project/tasks/10-import) в проект не переносятся.
+The command adds a `docs/PROJECT.md` template, missing documents and validators under `tasks/`, and scripts for project checks, changed files, coverage, and pytest summaries. It preserves existing files and skips the [sample tasks](examples/project/tasks/10-import).
 
-Если проект уже использовал предыдущую версию, init не заменяет старые валидаторы. Сравни их с examples/project/tasks и examples/project/scripts. Ночной контроллер применяет собственную версию проверок из клона.
+If you initialized the project with an earlier version, `init` keeps the old validators. Compare them with the files in `examples/project/tasks` and `examples/project/scripts`. The overnight controller uses the checks from its own gpt-harness checkout.
 
-В новой сессии в целевом проекте можно дать такие поручения.
+Try these prompts in a new Codex session in the target project.
 
-- `$harness-audit Проверь длительность и изоляцию тестов по последним отчётам. Запиши TEST-AUDIT.md.`
+- `$harness-audit Review test duration and isolation using the latest reports. Write TEST-AUDIT.md.`
+- `$harness-plan Plan the first CSV import milestone. Repeated imports must not create duplicates. Fill in GOAL, assign roles, and write the plan.`
+- `$harness-run Execute the agreed plan in tasks/10-import/01-dedup/PLAN.md to completion.`
+- `$harness-diagnose Find out why test_replay fails and suggest the smallest check that would test your hypothesis.`
+- `$harness-verify Check tasks/10-import/01-dedup against the original requirements.` The project owner should start this check in a separate session that didn't write the code or tests.
 
-- `$harness-plan Подготовь первый майлстоун импорта CSV. Повторный импорт не должен создавать дубликаты. Заполни GOAL, роли и план.`
-- `$harness-run Выполни согласованный tasks/10-import/01-dedup/PLAN.md до завершения.`
-- `$harness-diagnose Найди причину падения test_replay и предложи минимальную проверку гипотезы.`
-- `$harness-verify Проверь tasks/10-import/01-dedup по исходным требованиям.` Запускается владельцем в отдельной сессии, которая не писала код и тесты.
+The [protocol](examples/project/tasks/PROTOCOL.md) and [task format](examples/project/tasks/README.md) are based on cc-harness. Each phase, task, and subtask has its own `task.txt` and `labels.txt`. A label identifies the milestone. The same directory holds `PLAN.md`, `NOTES.md`, `BLOCKED.md`, `VERIFY.md`, and related artifacts. Run `python3 tasks/check.py` from the project root to validate the structure. The task tree tracks completion and independent verification separately.
 
-[Протокол](examples/project/tasks/PROTOCOL.md) и [формат задач](examples/project/tasks/README.md) основаны на cc-harness. Фазы, задачи и подзадачи имеют собственные task.txt и labels.txt. Майлстоун задаётся меткой. Рядом хранятся PLAN.md, NOTES.md, BLOCKED.md, VERIFY.md и артефакты. Проверка структуры из корня проекта — `python3 tasks/check.py`. Готовность результата и независимая верификация учитываются отдельно.
+## Testing
 
-## Тесты
+Prioritize regressions, complex state transitions, and critical operations. Use coverage as a diagnostic. For local checks, select a single test or file, for example `python scripts/pytest_summary.py tests/test_importer.py::test_replay`. The wrapper saves a log and XML report in a temporary directory and returns a short summary. Check the summary for sensitive information before sharing it.
 
-Приоритет у регрессий, сложных переходов состояния и критичных операций. Процент покрытия служит ориентиром. Для локальной проверки выбирай отдельный тест или файл, например `python scripts/pytest_summary.py tests/test_importer.py::test_replay`. Обёртка сохраняет лог и XML во временной папке и возвращает короткую сводку. Проверяй её на чувствительные данные перед публикацией. Исключить тяжёлые тесты при выборе файла должен исполнитель. Тяжёлые проверки запускаются при закрытии майлстоуна. В формате 2 валидатор запрещает метку `[fast, heavy]`.
+When selecting a whole file, exclude heavy tests yourself. Run them at the end of the milestone. In format 2, the validator rejects the label combination `[fast, heavy]`.
 
-## Автономная работа
+## Unattended runs
 
-Из каталога gpt-harness укажи заранее согласованный план в доверенном Git-проекте. Команда запускает реальные сессии Codex и расходует лимит аккаунта.
+From the gpt-harness directory, point the controller at an agreed plan in a trusted Git project. **This command starts real Codex sessions and consumes your account quota.**
 
 ```sh
 python3 night.py ../my-project/tasks/10-import/01-dedup/PLAN.md --max-runs 4
 ```
 
-Можно передать каталог с PLAN.md. [Шаблон плана](skills/harness-plan/SKILL.md) содержит статус draft или running и пронумерованные строки с verify. Запуск использует workspace-write. Каждый процесс получает только выбранный план как задание. Исполнитель фиксирует обратимые допущения, пропускает заблокированную задачу и продолжает независимые. Если нужен человек и остальная работа закончилась, план переходит в paused. После устранения причины верни статус running и повтори команду.
+You can also pass the directory containing `PLAN.md`. The [plan template](skills/harness-plan/SKILL.md) uses a status of `draft` or `running` and numbered entries with a `verify` field. Each process runs in `workspace-write` mode and receives only the selected plan as its assignment.
 
-Контроллер фиксирует требования до первого запуска. В строках verify допустимы проверки артефактов или имена из внешнего файла с разрешёнными командами. Произвольные команды из Markdown не запускаются. [Порядок запуска, восстановления и ограничения](docs/operations.md).
+The agent records reversible assumptions, skips blocked tasks, and continues with independent work. If human input is required and no other work remains, the plan enters the `paused` state. After resolving the blocker, set the status back to `running` and rerun the command.
 
-## Резервная копия и откат
+The controller records the requirements before the first run. Each `verify` entry can specify an artifact check or name a command from an external allowlist. The controller never executes arbitrary commands from Markdown. See [running the controller, recovery, and limitations](docs/operations.md).
 
-Перед изменениями установщик сохраняет затрагиваемые файлы в `$CODEX_HOME/gpt-harness/backups/<ID>/`. В manifest.json записаны пути и контрольные суммы, номера файлов соответствуют позициям в списке с нуля. Каталог приватный. В нём могут находиться локальные настройки и секреты. Не публикуй его.
+## Backup and restore
 
-Для отмены выбери ID из вывода установки и подставь вместо BACKUP_ID. Для полного удаления после нескольких обновлений откатывай установки от последней к первой.
+Before making changes, the installer backs up affected files under `$CODEX_HOME/gpt-harness/backups/<ID>/`. The `manifest.json` file lists paths and checksums. Backup filenames correspond to zero-based positions in that list. **Keep this directory private.** It may contain local settings and secrets.
+
+Replace `BACKUP_ID` with the ID printed during installation. To remove the harness after several upgrades, restore each backup in reverse chronological order, starting with the newest.
 
 ```sh
 python3 harness.py restore BACKUP_ID
 ```
 
-Откат сначала сохраняет текущее состояние. Созданные установщиком файлы удаляются, исходные восстанавливаются. Файлы, которые эта установка только скопировала в резерв, при откате остаются без изменений. Так сохраняются и подтверждения из /hooks в нетронутом config.toml. Если установщик менял файл, а после него файл изменился ещё раз, откат останавливается до записи. Сохрани новые изменения отдельно и сравни с копией перед ручным объединением. Откат не удаляет созданные в проектах задачи. При сбое проверки CLI установщик пытается вернуть исходное состояние, сохраняя параллельные правки.
+The restore command first backs up the current state. It removes files created by that installation and restores the originals it changed. Files that the installer backed up but left untouched stay as they are. This preserves later `/hooks` approvals when the installer left `config.toml` unchanged.
 
-## Проверка и обоснование
+If a file changed again after the installer modified it, the restore command stops before writing anything. Save the newer changes separately and compare them with the backup before merging manually. Restoring a backup leaves project tasks intact. If CLI validation fails during installation, the installer attempts to restore the original state while preserving concurrent edits.
 
-`python3 selftest.py` проверяет установку и откат во временном профиле, обнаружение ролей и навыков, проектные валидаторы, бюджет, отчёты и ночной запуск. `python3 agenttest.py` собирает 16 тестовых репозиториев и проверяет правила оценки ревью. Обе команды работают без запросов к моделям. Живые эксперименты включаются отдельно через `--live`.
+## Validation and design
 
-[История изменений](CHANGELOG.md) · [Инструкция по эксплуатации](docs/operations.md) · [Исходный аудит версии 5810e69](docs/audit/README.md) · [Исследование моделей и стоимости](RESEARCH.md) · [Архитектура и сравнение с cc-harness](DESIGN.md) · [Лицензия MIT](LICENSE)
+`python3 selftest.py` checks installation and rollback in a temporary profile, role and skill discovery, project validators, budgets, reports, and overnight execution. `python3 agenttest.py` builds 16 test repositories and checks the review scoring rules. Both commands run without making model requests. Use `--live` to opt into live experiments.
+
+[Changelog](CHANGELOG.md) · [Operations guide](docs/operations.md) · [Initial audit of revision 5810e69](docs/audit/README.md) · [Model and cost research](RESEARCH.md) · [Architecture and comparison with cc-harness](DESIGN.md) · [MIT license](LICENSE)
