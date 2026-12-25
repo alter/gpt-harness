@@ -3,13 +3,55 @@ import subprocess
 import tempfile
 import tomllib
 import unittest
+from threading import Event
+from time import monotonic
 from pathlib import Path
 from unittest.mock import patch
 
 import harness
+import statusline
 
 
 class Statusline(unittest.TestCase):
+    def test_slow_git_does_not_block_footer(self):
+        release = Event()
+        started = Event()
+
+        def slow_git(*args, **kwargs):
+            started.set()
+            release.wait(1)
+            return "topic\n"
+
+        state = dict(thread=dict(workspace=dict(cwd="/repo")))
+        with (patch.object(statusline, "branches", statusline.BranchCache()),
+              patch("statusline.subprocess.check_output", side_effect=slow_git) as git):
+            try:
+                start = monotonic()
+                row = statusline.render(state)
+                self.assertLess(monotonic() - start, 0.25)
+                self.assertTrue(started.wait(1))
+                self.assertEqual(statusline.render(state), row)
+                git.assert_called_once()
+            finally:
+                release.set()
+            for _ in range(100):
+                row = statusline.render(state)
+                if row["children"][-1]["children"] == ["topic"]:
+                    break
+                Event().wait(0.01)
+            self.assertEqual(row["children"][-1]["children"], ["topic"])
+            git.assert_called_once()
+
+    def test_partial_startup_snapshot(self):
+        state = dict(thread=dict(model=None, usage=dict(context=None)),
+                     account=dict(rate_limits=[None, dict(limit_id="codex",
+                         primary_limit=dict(window_minutes=300))]))
+        read = statusline.dispatch(dict(method="resources/read", params={
+            "uri": statusline.URI, "_meta": {"com.openai/codex-statusline-state": state}}))
+        row = json.loads(read["contents"][0]["text"])
+        self.assertEqual(row["props"]["wrap"], "nowrap")
+        self.assertEqual(row["children"][0]["children"], ["Codex"])
+
     def test_install_read_and_restore(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)

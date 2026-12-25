@@ -48,6 +48,19 @@ only the relevant fast nodes. Never repeat green checks on identical inputs.
 Heavy integration, e2e, fuzz and mutation runs belong only at milestone close,
 even overnight. Keep plan-level baseline and final checks fast and scoped.
 
+## Codex goals
+
+Use /goal only on explicit request. At each goal continuation, check get_goal
+against the latest user request, milestone and human gates before doing work.
+Never repurpose an old goal for a new milestone. If they differ, report the
+mismatch and ask the user to pause or replace the stale goal. Do not start
+extra work to fill a persistent time budget or repeat unchanged checks.
+When the objective is satisfied, call update_goal with complete and verify
+the returned status. PLAN.md alone cannot stop automatic continuations.
+At a human gate, stop dependent work. Honor an explicit user instruction to
+pause via update_goal. Use blocked only when the tool's conditions are met.
+Report any still-active goal and the exact user action needed to stop it.
+
 ## Unattended runs
 
 Before executing an agreed plan read tasks/PROTOCOL.md if present, the active milestone,

@@ -31,6 +31,8 @@ After updating this repository, run `./install.sh` again. Upgrades preserve your
 
 ## Color-coded usage limits
 
+The footer stays on one line. Narrow terminals may clip trailing fields. Git runs in the background, so the branch can appear on a later refresh. The provider caches the result for three seconds.
+
 The installer registers `$CODEX_HOME/gpt-harness/statusline.py` as a local MCP server named `local-limits`. Restart Codex CLI to see the new status line. It uses a fixed set of fields showing the model, reasoning effort, remaining context, tokens used, available limits, and Git branch.
 
 Both `5h` and `weekly` show **how much of your allowance remains**.
@@ -104,6 +106,12 @@ Try these prompts in a new Codex session in the target project.
 - `$harness-verify Check tasks/10-import/01-dedup against the original requirements.` The project owner should start this check in a separate session that didn't write the code or tests.
 
 The [protocol](examples/project/tasks/PROTOCOL.md) and [task format](examples/project/tasks/README.md) are based on cc-harness. Each phase, task, and subtask has its own `task.txt` and `labels.txt`. A label identifies the milestone. The same directory holds `PLAN.md`, `NOTES.md`, `BLOCKED.md`, `VERIFY.md`, and related artifacts. Run `python3 tasks/check.py` from the project root to validate the structure. The task tree tracks completion and independent verification separately.
+
+## Stopping automatic goal continuations
+
+Use `$harness-run` alone for a single plan run. An active Codex `/goal` can continue across turns even after the plan is marked done or paused. Check the current goal before switching milestones. To stop it, say “Pause the current Codex goal now” and verify the returned status in `/goal`.
+
+For unattended work, specify the milestone and stopping conditions in the goal itself. For example, “Work only on M1. Pause this goal as soon as owner approval is required or the next task belongs to another milestone.” The harness supplies instructions. It cannot enforce a hard token cap or disable Codex persistent mode.
 
 ## Testing
 
