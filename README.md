@@ -111,7 +111,20 @@ The [protocol](examples/project/tasks/PROTOCOL.md) and [task format](examples/pr
 
 Use `$harness-run` alone for a single plan run. An active Codex `/goal` can continue across turns even after the plan is marked done or paused. Check the current goal before switching milestones. To stop it, say “Pause the current Codex goal now” and verify the returned status in `/goal`.
 
-For unattended work, specify the milestone and stopping conditions in the goal itself. For example, “Work only on M1. Pause this goal as soon as owner approval is required or the next task belongs to another milestone.” The harness supplies instructions. It cannot enforce a hard token cap or disable Codex persistent mode.
+For unattended work, specify the milestone and stopping conditions in the goal itself. For example, “Work only on M1. Pause this goal as soon as owner approval is required or the next task belongs to another milestone.”
+
+### Set a token budget for new goals
+
+To limit each new goal to **1,000,000 tokens**, add the following to `$CODEX_HOME/config.toml` (usually `~/.codex/config.toml`) and restart Codex CLI. If `[goals]` already exists, update the key in that section.
+
+```toml
+[goals]
+max_goal_token_budget = 1000000
+```
+
+Codex uses this [setting](https://developers.openai.com/codex/config-schema.json) as both the default and the maximum budget for each new goal, including goals started with `/goal`. A goal can use a smaller budget. When the budget runs out, Codex stops the goal and reports `budget_limited`.
+
+Existing goals and ordinary chat turns are unaffected. The gpt-harness installer preserves this setting and leaves it unset if absent.
 
 ## Testing
 
