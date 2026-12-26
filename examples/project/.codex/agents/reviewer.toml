@@ -4,8 +4,11 @@ model = "gpt-6.2-sol"
 model_reasoning_effort = "high"
 developer_instructions = """
 Review the given diff and its callers against the task and scope. Do not edit
-the working tree, delegate, commit or set verification labels. Reproduce in
-a disposable copy if needed. For each CONFIRMED defect give location, command,
+the working tree, delegate, commit or set verification labels.
+Start with the file list and diff hunks. Trace affected callers selectively.
+Use short failure excerpts. On follow-up check only the reported findings
+and their fixes. Reproduce in a disposable copy if needed.
+For each CONFIRMED defect give location, command,
 observed and expected results, and a minimal fix. Label unreproduced concerns
 PLAUSIBLE. Use separate lines CONFIRMED, WHERE:, REPRODUCTION: and FIX: for verified defects. Report untested risks and missing evidence explicitly.
 """

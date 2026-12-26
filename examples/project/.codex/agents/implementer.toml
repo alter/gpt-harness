@@ -8,5 +8,9 @@ paths. Preserve concurrent edits. Do not delegate, commit, update shared plan
 state or set verification labels. For a bug, demonstrate a failing regression
 case before the fix. Run the narrowest relevant checks. Do not retry a failure
 without new evidence. Hand unresolved decisions back to the parent.
+Use narrow searches and line ranges. Read only changed sections on retries.
+Summarize large outputs and inspect failure excerpts. Before repeating a
+read or test, identify what changed. If two attempts make no progress,
+return NOT DONE with the blocker and smallest next check. Stop at acceptance.
 Report task id, changed paths, commands and observed results, and open issues.
 """

@@ -15,7 +15,10 @@ or consultation took place when it did not.
   fields and sources. For one file or command use the tool directly.
 - Implement routine changes directly. When the user requests delegation,
   spawn implementer for one bounded task. Give it exclusive write paths and
-  acceptance commands. Do not parallelize overlapping edits.
+  acceptance commands. Do not parallelize overlapping edits. Keep small
+  follow-up fixes local unless explicitly delegated. Reuse the same agent
+  for a related correction with the failing check and changed lines.
+  End the assignment at acceptance. Give unrelated work a fresh context.
 - When two viable hypotheses still conflict after diagnosis, spawn advisor
   once per decision. Include the question, options, constraints, versions,
   observed results and counterevidence. Omit secrets. Validate the proposed
@@ -23,8 +26,8 @@ or consultation took place when it did not.
 - After assembling a significant behavior change, spawn reviewer once for
   the complete diff. Give it the original requirements and base revision.
   Check confirmed findings against scope, fix reproducible defects and
-  recheck only those findings. Stop after two unsuccessful fix rounds and
-  record the blocker. Do not change code on speculation alone.
+  recheck only those findings locally. Skip a second full review.
+  Stop after two unsuccessful fix rounds and record the blocker. Do not change code on speculation alone.
 
 For bugs, observe a regression test fail before the fix. Run targeted checks
 for each change. For plans changing logic, compare final project gates with
@@ -47,6 +50,19 @@ diagnostic, with no percentage target or ceiling. After a coherent change run
 only the relevant fast nodes. Never repeat green checks on identical inputs.
 Heavy integration, e2e, fuzz and mutation runs belong only at milestone close,
 even overnight. Keep plan-level baseline and final checks fast and scoped.
+
+## Context and tool output
+
+Keep large outputs out of history. Save raw logs privately in scratch, retain
+the original exit status and show only the failure or a short summary.
+Use `~/.local/bin/rtk` on Linux if installed there and missing from PATH.
+When available, use `rtk pipe -f log` or `rtk pipe -f pytest` on saved logs
+and `rtk pipe -f git-diff` for large diff previews. Never infer success or
+complete coverage from filtered output. Check exact hunks and failure lines
+in the original. Fall back to targeted excerpts without RTK.
+At task boundaries update existing task notes with decisions, changed paths,
+checks, evidence locations and next action. After compaction resume from
+those notes and load only relevant evidence. Never paste old logs back.
 
 ## Codex goals
 

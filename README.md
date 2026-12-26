@@ -2,6 +2,10 @@
 
 gpt-harness configures Codex CLI for Python development. The main session manages the plan and writes code. Specialized agents can extract facts from large collections of sources, review changes, and help resolve conflicting evidence. Tasks and check results stay in your project so you can pick up where you left off in a new session.
 
+## Balanced context trial
+
+For a configured GPT-6.3 Astra root, run `./install.sh --no-checkpoint --balanced` and start a new Codex session. The trial sets automatic compaction to 180,000 tokens and limits individual tool outputs in history to 4,000 tokens. The root settings also apply if you switch models mid-session. The experimental Codex 0.180.0 feature `subagent_default_context_limits` keeps child agents on their models’ default context limits. An explicit false value blocks activation. Existing explicit limits prevent activation. Ordinary upgrades preserve the managed block. Use the printed backup with `python3 harness.py restore BACKUP_NAME` to roll back.
+
 ## Installation
 
 You'll need Git, Python 3.11+, a POSIX shell, and a configured Codex CLI. We've tested the setup on macOS with Codex 0.179.0. Model availability depends on your account. Install pytest in your application's own environment to run its tests.
@@ -11,6 +15,16 @@ git clone https://github.com/alter/gpt-harness.git
 cd gpt-harness
 ./install.sh
 ```
+
+By default the installer checks [RTK](https://github.com/rtk-ai/rtk) with `--version` and `pipe --help`. It keeps existing binaries and settings. Use `./install.sh --no-rtk` to skip RTK setup, or add `--no-checkpoint` to skip both external tools. Dry runs only preview RTK setup.
+
+| System | When RTK is missing |
+|---|---|
+| macOS | Homebrew runs `brew install rtk`. |
+| Linux x86-64 and ARM64, including WSL | The installer verifies the official RTK OSS 1.4.0 musl archive against a pinned SHA-256 and installs the executable in `~/.local/bin`. Add this directory to PATH for direct shell use. |
+| Windows with native Python and WinGet | Run `python harness.py install --no-checkpoint` with Python 3.11+. WinGet installs `rtk-ai.rtk`. You may need to reopen the terminal. |
+
+If setup fails, the installer warns and the harness can use short plain-text excerpts. RTK telemetry is off by default. Installer probes disable it for their own process. No RTK hooks or shell profiles are added. Agents use stdin filters on saved logs and diff previews, retaining the original exit status and checking errors in the source. Restore leaves RTK installed.
 
 The installer also installs [codex-checkpoint](#checkpoints-in-codex-cli) by default. Each run requires Git and access to GitHub. Installing a new revision also requires venv, pip, and access to PyPI. To make the `codex` command use the wrapper, run `./install.sh --checkpoint zsh` or `./install.sh --checkpoint bash`. To skip the wrapper, run `./install.sh --no-checkpoint`. The installer handles the checkout for you.
 
@@ -82,6 +96,8 @@ To disable the wrapper, remove the block from `# gpt-harness checkpoint begin` t
 | [extractor](examples/project/.codex/agents/extractor.toml) | Luna 6 low | Extracting facts from a large set of independent sources |
 | [reviewer](examples/project/.codex/agents/reviewer.toml) | Sol 6.2 high | Reviewing a complete behavior change |
 | [advisor](examples/project/.codex/agents/advisor.toml) | Astra 6.3 xhigh | Resolving conflicting evidence after diagnosis |
+
+Run `python3 harness.py report --agents` from the clone to rank child agents by uncached input. Each row combines follow-ups and shows request count, peak input, cache hit percentage, output, and elapsed time including idle periods. Use `--since` with a Unix timestamp to narrow the window. See [report fields](docs/runtime.md#расход-по-агентам) for incomplete records.
 
 The model instructions describe when to delegate. They don't guarantee that an agent will run. Subagents inherit the parent's permissions. The advisor has shell access, apps, and plugins disabled but shares the parent's filesystem sandbox. Run `codex debug models` to list available models.
 

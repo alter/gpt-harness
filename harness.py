@@ -8,6 +8,9 @@ from pathlib import Path
 import re
 import shlex
 import shutil
+import sqlite3
+from contextlib import closing
+from itertools import groupby
 import subprocess
 import sys
 import tempfile
@@ -135,11 +138,69 @@ def hook_config(script, data):
     return (json.dumps(cfg, indent=2) + "\n").encode()
 
 
-def targets(reset_model=False):
+BALANCED = b"""# gpt-harness balanced
+model_auto_compact_token_limit = 180000
+tool_output_token_limit = 4000
+"""
+CHILD_DEFAULTS = "subagent_default_context_limits"
+CHILD_LINE = CHILD_DEFAULTS + " = true # gpt-harness balanced"
+
+
+def child_defaults(data, enable):
+    text = data.decode()
+    expected = tomllib.loads(text)
+    features = expected.setdefault("features", {})
+    if enable:
+        if features.get(CHILD_DEFAULTS) is False:
+            raise ValueError(f"--balanced conflicts with disabled {CHILD_DEFAULTS}")
+        if CHILD_DEFAULTS in features:
+            return data
+        header = re.search(r"(?m)^[ \t]*\[features\][ \t]*(?:#[^\r\n]*)?(?=\r?$)", text)
+        if header:
+            text = text[:header.end()] + "\n" + CHILD_LINE + text[header.end():]
+        elif "features" not in tomllib.loads(text):
+            text += "\n[features]\n" + CHILD_LINE + "\n"
+        else:
+            raise ValueError("Use a [features] table to enable --balanced")
+        features[CHILD_DEFAULTS] = True
+    else:
+        if CHILD_LINE not in text.splitlines():
+            return data
+        text = text.replace(CHILD_LINE, "", 1)
+        features.pop(CHILD_DEFAULTS, None)
+    if tomllib.loads(text) != expected:
+        raise ValueError("Unexpected features change")
+    return text.encode()
+
+
+def targets(reset_model=False, balanced=False):
     old = read(HOME / "AGENTS.md")
-    preserve = bool(old and START.encode() in old and not reset_model)
-    files = {HOME / "config.toml": config(read(HOME / "config.toml"), preserve),
-             HOME / "AGENTS.md": contract(old)}
+    path = HOME / "config.toml"
+    current = read(path) or b""
+    settings = tomllib.loads(current.decode())
+    limits = tomllib.loads(BALANCED.decode())
+    block = re.search(rb"(?m)^" + BALANCED.replace(b"\n", rb"\r?\n"), current)
+    managed = False
+    if block and all(settings.get(k) == v for k, v in limits.items()):
+        stripped = current[:block.start()] + current[block.end():]
+        # A matching example inside a TOML string or table is not our block.
+        managed = tomllib.loads(stripped.decode()) == {k: v for k, v in settings.items() if k not in limits}
+    astra = not reset_model and settings.get("model") == "gpt-6.3-astra"
+    if balanced:
+        if not astra:
+            raise ValueError("--balanced requires GPT-6.3 Astra as the configured root model")
+        if not managed and limits.keys() & settings.keys():
+            raise ValueError("Existing context limits found. Resolve them before enabling --balanced.")
+    active = balanced or (managed and astra)
+    if managed and not active:
+        current = stripped
+    preserve = active or bool(old and START.encode() in old and not reset_model)
+    data = config(current, preserve)
+    if active and not managed:
+        data = BALANCED + data
+    if active or managed:
+        data = child_defaults(data, active)
+    files = {path: data, HOME / "AGENTS.md": contract(old)}
     # Open sessions may still have the previous command and its pinned hash.
     code = (ROOT / "runtime.py").read_bytes()
     script = HOME / "gpt-harness" / f"runtime-{digest(code)}.py"
@@ -271,6 +332,53 @@ def init(root):
             print("Created", rel)
 
 
+def summarize_agent(rows):
+    """Rows are chronological. Keep token sums exact beyond SQLite integer limits."""
+    requests = missing = inputs = hits = outputs = 0
+    peak = first = None
+    role = ""
+    started = False
+    for session, agent, ts, kind, label, model, status, inp, cached, out in rows:
+        if first is None:
+            first = ts
+        role = label or role
+        started |= kind == "SubagentStart"
+        if kind != "PostModelRequest":
+            continue
+        requests += 1
+        if None in (inp, cached, out):
+            missing += 1
+            continue
+        inputs += inp
+        hits += cached
+        outputs += out
+        peak = max(peak or 0, inp)
+    return dict(
+        session=session, agent=agent, role=role, last_model=model,
+        requests=requests, missing_usage=missing, peak_input_tokens=peak,
+        input_tokens=inputs, uncached_input_tokens=inputs - hits, output_tokens=outputs,
+        cache_hit_pct=round(100 * hits / inputs, 2) if inputs else None,
+        observed_seconds=round(ts - first, 2), saw_start=started,
+        ended_with_stop=kind == "SubagentStop" and status != "missing_evidence",
+    )
+
+
+def agent_report(path, since):
+    """One row per child across follow-ups, using only events in the requested window."""
+    query = """
+        SELECT session, agent, ts, kind, role, model, status, inp, cached, out
+        FROM events WHERE ts >= ? AND agent <> ''
+        ORDER BY session, agent, ts, rowid
+    """
+    try:
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+            groups = groupby(db.execute(query, (since,)), key=lambda row: row[:2])
+            agents = [summarize_agent(rows) for _, rows in groups]
+            return sorted(agents, key=lambda item: -item["uncached_input_tokens"])
+    except sqlite3.Error as exc:
+        raise SystemExit(f"Activity database unavailable: {exc}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
@@ -281,21 +389,32 @@ def main():
                          help="Install codex-checkpoint (default), optionally configure Bash or Zsh")
     wrapper.add_argument("--no-checkpoint", dest="checkpoint", action="store_const", const=None,
                          help="Skip codex-checkpoint without removing an existing installation")
+    install.add_argument("--no-rtk", action="store_true", help="Skip RTK installation and checks")
     install.add_argument("--dry-run", action="store_true")
+    install.add_argument("--balanced", action="store_true", help="Use 180k Astra compaction and 4k tool outputs")
     install.add_argument("--reset-model", action="store_true", help="Restore Sol medium on upgrade")
     sub.add_parser("restore").add_argument("backup")
     sub.add_parser("init").add_argument("directory", type=Path)
-    sub.add_parser("report").add_argument("--since", type=int, default=0, help="Unix timestamp")
+    report = sub.add_parser("report")
+    report.add_argument("--agents", action="store_true", help="Rank child agents by uncached input")
+    report.add_argument("--since", type=int, default=0, help="Unix timestamp")
     args = parser.parse_args()
     if args.action == "report":
         from runtime import read_report
-        print(json.dumps(read_report(args.since, HOME / "gpt-harness/activity.sqlite")))
+        path = HOME / "gpt-harness/activity.sqlite"
+        if args.agents:
+            print(json.dumps(agent_report(path, args.since), indent=2))
+        else:
+            print(json.dumps(read_report(args.since, path)))
         return
     if args.action == "install":
         if not shutil.which("codex"):
             parser.error("Install Codex CLI first")
         subprocess.run(["codex", "--version"], check=True)
-        apply(targets(args.reset_model), args.dry_run, checkpoint=args.checkpoint)
+        apply(targets(args.reset_model, args.balanced), args.dry_run, checkpoint=args.checkpoint)
+        if not args.no_rtk:
+            import rtk_install
+            rtk_install.install(args.dry_run)
         if not args.dry_run:
             print("Review the five gpt-harness-runtime hooks in Codex /hooks. Untrusted hooks are skipped.")
     elif args.action == "init":

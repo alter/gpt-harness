@@ -177,15 +177,17 @@ c.prepare("standalone", False)
         self.assertFalse(self.env.exists())
 
     def test_default_install_and_opt_out(self):
-        with patch("harness.targets", return_value={}), patch("subprocess.run"):
+        with patch("harness.targets", return_value={}), patch("subprocess.run"), patch("rtk_install.install") as rtk:
             with patch("sys.argv", ["harness.py", "install"]):
                 harness.main()
+            rtk.assert_called_once_with(False)
             current = self.base / "current"
             self.assertTrue(current.samefile(self.env))
             self.assertFalse((self.home / ".bashrc").exists())
             self.assertFalse((self.home / "zsh/.zshrc").exists())
-            with patch("sys.argv", ["harness.py", "install", "--no-checkpoint"]), \
+            with patch("sys.argv", ["harness.py", "install", "--no-checkpoint", "--no-rtk"]), \
                     patch.object(checkpoint, "prepare") as prepare:
                 harness.main()
                 prepare.assert_not_called()
+                rtk.assert_called_once_with(False)
             self.assertTrue(current.samefile(self.env))

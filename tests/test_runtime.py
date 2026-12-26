@@ -73,6 +73,57 @@ class Hooks(unittest.TestCase):
         for path in self.home.glob("*.sqlite*"):
             self.assertNotIn(b"private_marker", path.read_bytes())
 
+    def test_agent_report(self):
+        profile = self.home / "profile"
+        directory = profile / "gpt-harness"
+        directory.mkdir(parents=True)
+        self.script = directory / "runtime.py"
+        self.script.write_bytes((ROOT / "runtime.py").read_bytes())
+        args = dict(agent_id="private_marker", agent_type="implementer")
+        self.hook("SubagentStart", **args)
+        for size in (100, 20):
+            self.hook("PostModelRequest", **args, token_usage={
+                "input_tokens": size, "cached_input_tokens": 15, "output_tokens": 4})
+            self.hook("SubagentStop", **args, last_assistant_message="NOT DONE")
+        self.hook("PostModelRequest", agent_id="other", token_usage=None)
+        self.hook("PostModelRequest", token_usage=None)
+        with sqlite3.connect(directory / "activity.sqlite") as db:
+            db.execute("UPDATE events SET ts = 100 + rowid")
+        def report(since):
+            raw = subprocess.check_output(
+                [sys.executable, ROOT / "harness.py", "report", "--agents", "--since", str(since)],
+                env={**os.environ, "CODEX_HOME": str(profile)}, text=True)
+            self.assertNotIn("private_marker", raw)
+            return json.loads(raw)
+
+        first, other = report(0)
+        self.assertEqual(first["requests"], 2)
+        self.assertEqual(first["cache_hit_pct"], 25)
+        self.assertEqual(first["peak_input_tokens"], 100)
+        self.assertEqual(first["uncached_input_tokens"], 90)
+        self.assertEqual(first["output_tokens"], 8)
+        self.assertEqual(first["observed_seconds"], 4)
+        self.assertTrue(first["saw_start"] and first["ended_with_stop"])
+        self.assertIsNone(other["cache_hit_pct"])
+        self.assertEqual(other["missing_usage"], 1)
+        self.assertFalse(other["ended_with_stop"])
+        recent = report(104)[0]
+        self.assertFalse(recent["saw_start"])
+        self.assertEqual(recent["uncached_input_tokens"], 5)
+        self.assertEqual(recent["observed_seconds"], 1)
+
+        # A delayed stop may be written after a newer model request.
+        large = 2**53 + 1
+        self.hook("PostModelRequest", **args, token_usage={
+            "input_tokens": large, "cached_input_tokens": large - 1, "output_tokens": large})
+        self.hook("SubagentStop", **args, last_assistant_message="NOT DONE")
+        with sqlite3.connect(directory / "activity.sqlite") as db:
+            db.execute("UPDATE events SET ts = 200 - rowid WHERE ts > 200")
+        latest = report(150)[0]
+        self.assertEqual(latest["uncached_input_tokens"], 1)
+        self.assertEqual(latest["output_tokens"], large)
+        self.assertFalse(latest["ended_with_stop"])
+
     def spawn(self, message, role="reviewer", **kwargs):
         return self.hook("PreToolUse", tool_name="collaborationspawn_agent",
                          tool_input={"agent_type": role, "message": message}, **kwargs)
