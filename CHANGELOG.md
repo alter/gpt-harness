@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- New installations allow four concurrent subagents per session, up from two. Existing agent settings are preserved. To raise the limit, set `max_concurrent_threads_per_session = 4` under `[agents]` in `$CODEX_HOME/config.toml` and start a new session.
+
 ## [0.3.0](https://github.com/alter/gpt-harness/releases/tag/v0.3.0) — 2026-12-26
 
 ### Added

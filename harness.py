@@ -99,8 +99,8 @@ def config(data, preserve_model=False):
     if expected.get("agents", {}).get("enabled") is False:
         raise ValueError("agents.enabled is false. Resolve this setting before installing roles.")
     if "agents" not in expected:
-        text = text.rstrip() + "\n\n[agents]\nenabled = true\nmax_concurrent_threads_per_session = 2\n"
-        expected["agents"] = {"enabled": True, "max_concurrent_threads_per_session": 2}
+        text = text.rstrip() + "\n\n[agents]\nenabled = true\nmax_concurrent_threads_per_session = 4\n"
+        expected["agents"] = {"enabled": True, "max_concurrent_threads_per_session": 4}
     text = statusline_config(text, expected)
     if tomllib.loads(text) != expected:
         raise ValueError("Unexpected configuration change")

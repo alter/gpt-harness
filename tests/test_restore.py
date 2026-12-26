@@ -28,6 +28,7 @@ class Restore(unittest.TestCase):
                 files = harness.targets(balanced=True)
                 harness.apply(files)
                 cfg = tomllib.loads(path.read_text())
+                self.assertEqual(cfg["agents"]["max_concurrent_threads_per_session"], 4)
                 self.assertEqual(cfg["model_auto_compact_token_limit"], 180000)
                 self.assertEqual(cfg["tool_output_token_limit"], 4000)
                 self.assertEqual(cfg["model_reasoning_effort"], "high")

@@ -32,7 +32,7 @@ Open a new Codex session and review the five `gpt-harness-runtime` entries in `/
 
 | Location | What changes |
 |---|---|
-| `$CODEX_HOME/config.toml` | The first installation sets the default model to `gpt-6.2-sol` and reasoning effort to `medium`. If the `agents` table is missing, the installer adds one with a limit of two concurrent child threads. It preserves an existing table and stops if agents are explicitly disabled. |
+| `$CODEX_HOME/config.toml` | The first installation sets the default model to `gpt-6.2-sol` and reasoning effort to `medium`. If the `agents` table is missing, the installer adds one with a limit of four concurrent child threads per session. It preserves an existing table and stops if agents are explicitly disabled. |
 | `$CODEX_HOME/AGENTS.md` | The installer adds the [execution contract](examples/project/AGENTS.md) between the gpt-harness markers and preserves text outside the block. |
 | `$CODEX_HOME/hooks.json` and `gpt-harness/runtime-<hash>.py` | Hooks enforce command and delegation limits and collect local statistics. Run `python3 harness.py report` to view them. |
 | `$CODEX_HOME/gpt-harness/statusline.py` | A local provider displays [color-coded usage limits](#color-coded-usage-limits). |
