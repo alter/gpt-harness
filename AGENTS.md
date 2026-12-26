@@ -1,9 +1,8 @@
-# Правила разработки gpt-harness
+# gpt-harness development rules
 
-В каждом коммите с изменениями проекта обновляй корневой CHANGELOG.md.
-Это касается кода, исправлений, тестов, настроек и документации.
+Update the root CHANGELOG.md in every commit that changes the project, including code, fixes, tests, configuration, and documentation.
 
-- До выпуска добавляй записи в раздел «Не выпущено» под подходящим заголовком «Добавлено», «Изменено», «Исправлено» или «Удалено».
-- Кратко опиши по-русски, что изменилось и как это влияет на пользователя. Укажи необходимые действия при обновлении.
-- Перед коммитом проверь, что журнал входит в подготовленный diff и описывает все изменения. Не включай локальные пути, секреты и частные данные.
-- При выпуске перенеси накопленные записи под номер версии и дату, оставь сверху пустой раздел «Не выпущено». Тег ставь на коммит с обновлённым журналом.
+- Before release, add entries under “Unreleased” in the appropriate section (“Added”, “Changed”, “Fixed”, or “Removed”).
+- Write in English. Briefly explain what changed, how it affects users, and any upgrade steps.
+- Before committing, check that the staged diff includes the changelog and that the entries cover all changes. Exclude local paths, secrets, and private data.
+- At release time, move the pending entries under the version and release date. Leave an empty “Unreleased” section at the top. Tag the commit that contains the updated changelog.

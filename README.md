@@ -97,7 +97,7 @@ To disable the wrapper, remove the block from `# gpt-harness checkpoint begin` t
 | [reviewer](examples/project/.codex/agents/reviewer.toml) | Sol 6.2 high | Reviewing a complete behavior change |
 | [advisor](examples/project/.codex/agents/advisor.toml) | Astra 6.3 xhigh | Resolving conflicting evidence after diagnosis |
 
-Run `python3 harness.py report --agents` from the clone to rank child agents by uncached input. Each row combines follow-ups and shows request count, peak input, cache hit percentage, output, and elapsed time including idle periods. Use `--since` with a Unix timestamp to narrow the window. See [report fields](docs/runtime.md#расход-по-агентам) for incomplete records.
+Run `python3 harness.py report --agents` from the clone to rank child agents by uncached input. Each row combines follow-ups and shows request count, peak input, cache hit percentage, output, and elapsed time including idle periods. Use `--since` with a Unix timestamp to narrow the window. See [report fields](docs/runtime.md#agent-usage) for incomplete records.
 
 The model instructions describe when to delegate. They don't guarantee that an agent will run. Subagents inherit the parent's permissions. The advisor has shell access, apps, and plugins disabled but shares the parent's filesystem sandbox. Run `codex debug models` to list available models.
 
